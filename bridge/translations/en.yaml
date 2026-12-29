@@ -40,7 +40,7 @@ configuration:
     description: "64 to 2048, default 512. Limits compiler objects per directory. Toolchains and total GitHub storage are separate."
   log_interval_seconds:
     name: Log upload interval in seconds
-    description: "10 to 60, default 12. The runner uploads new compiler output in batches and sends any remaining lines at the end."
+    description: "10 to 60, default 12. The runner reports the start of compilation immediately, batches new output and sends any remaining lines at the end."
   poll_interval_seconds:
     name: GitHub polling interval in seconds
     description: "3 to 30, default 5. Shorter intervals deliver logs and results sooner and consume more API requests."

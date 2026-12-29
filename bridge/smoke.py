@@ -53,7 +53,7 @@ async def test_image():
             assert (await r.readline()).startswith(b"HTTP/")
             w.close()
             await w.wait_closed()
-            print("ESPHome-Empfänger, Port, lokaler Schlüssel und Kopplungsbanner geprüft.")
+            print("Verified the ESPHome receiver, port, local key and pairing banner.")
     finally:
         service.cancel()
         with suppress(asyncio.CancelledError):
@@ -75,7 +75,7 @@ async def test_image():
                 user=app.UID, group=app.UID, extra_groups=[])
             assert await asyncio.wait_for(proc.wait(), 10) == 0
             assert (t.ROOT / data / "build/fixture/firmware.bin").read_bytes() == b"test only"
-        print("CLI-Weiterleitung und Firmware-Rückgabe mit Testdaten geprüft.")
+        print("Verified CLI forwarding and firmware delivery with test data.")
 
 
 if __name__ == "__main__":

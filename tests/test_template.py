@@ -77,10 +77,11 @@ class Template(unittest.IsolatedAsyncioTestCase):
         home = (await app.Bridge({}).handle(request("/"))).text
         docs = (ROOT / "bridge/DOCS.md").read_text()
         self.assertIn('href=".'+URL+'"',home)
-        for word in [".github/workflows/esphome-remote.yml", ".github/actions/remote/",
+        self.assertIn('<html lang="en">', home)
+        for word in ["AGENTS.md", ".github/workflows/esphome-remote.yml", ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
                      "Contents → Read and write","release_id",
-                     "Actions → Read and write","Keep this code private","GitHub prüfen"]:
+                     "Actions → Read and write","Keep this code private","Check GitHub"]:
             self.assertIn(word, home)
             self.assertIn(word, docs)
         payload = template.download()
@@ -90,7 +91,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 archive.extractall(repo)
             for name in [".github/workflows/esphome-remote.yml", ".github/actions/remote/action.yml",
                          ".github/actions/remote/main.cjs",".github/actions/remote/cache.cjs",
-                         "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:
+                         "AGENTS.md", "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:
                 self.assertTrue((repo/name).is_file())
             # Recreate the Docker COPY context *only* from the delivered repo.
             image = repo / "_image"
@@ -112,6 +113,10 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 cwd=image, check=True)
             # Check exactly the offline Git commands shown in the UI.
             commands = home.split('<pre id="gitCommands">')[1].split('</pre>')[0]
+            publish = home.split('<pre id="publishCommands">')[1].split('</pre>')[0]
+            for guide in (docs, (ROOT / "README.md").read_text()):
+                self.assertIn(commands, guide)
+                self.assertIn(publish, guide)
             self.assertEqual(commands.splitlines()[0],"git init -b main")
             self.assertEqual(commands.splitlines()[2],"git status --short")
             subprocess.run(["git","init","-q","-b","main"],cwd=repo,check=True)

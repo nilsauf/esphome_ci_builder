@@ -1,4 +1,4 @@
-# Nur für einen Test-Build. Diese Firmware nicht auf ein Gerät flashen.
+# Test build only. Do not flash this firmware to a device.
 esphome:
   name: gha-probe
 esp32:

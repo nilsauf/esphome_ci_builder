@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,10 +24,10 @@
 <header><div class="wrap bar">
 <div class="brand"><span class="logo"><svg><use href="#chip"/></svg></span>ESPHome<span>GitHub Bridge</span></div>
 <nav role="tablist" aria-label="Dashboard">
-<button type="button" role="tab" id="tabHome" aria-controls="home" aria-selected="true"><svg><use href="#grid"/></svg>Übersicht</button>
-<button type="button" role="tab" id="tabHistory" aria-controls="history" aria-selected="false" tabindex="-1"><svg><use href="#past"/></svg>Verlauf</button>
+<button type="button" role="tab" id="tabHome" aria-controls="home" aria-selected="true"><svg><use href="#grid"/></svg>Overview</button>
+<button type="button" role="tab" id="tabHistory" aria-controls="history" aria-selected="false" tabindex="-1"><svg><use href="#past"/></svg>History</button>
 <button type="button" role="tab" id="tabCache" aria-controls="cacheView" aria-selected="false" tabindex="-1"><svg><use href="#db"/></svg>Cache</button>
-<button type="button" role="tab" id="tabSettings" aria-controls="settings" aria-selected="false" tabindex="-1"><svg><use href="#tune"/></svg>Einstellungen</button>
+<button type="button" role="tab" id="tabSettings" aria-controls="settings" aria-selected="false" tabindex="-1"><svg><use href="#tune"/></svg>Settings</button>
 </nav>
 </div></header>
 <main class="wrap">
@@ -37,179 +37,179 @@
 <p id="historyWarning" hidden class="alert"></p>
 <section role="tabpanel" aria-labelledby="tabHome" id="home">
 <div class="titleRow">
-<div><div class="row"><h1>Remote-Buildserver</h1><span id="paired" class="badge">Prüfe Status …</span></div>
+<div><div class="row"><h1>Remote build server</h1><span id="paired" class="badge">Checking status…</span></div>
 <div class="meta"><span><svg><use href="#server"/></svg><span id="endpoint">–</span></span><span><svg><use href="#book"/></svg><a id="repo" target="_blank" rel="noopener noreferrer">–</a></span></div>
 </div>
 <div class="actions">
-<button class="icon" id="reloadHome" title="Aktualisieren" aria-label="Übersicht aktualisieren"><svg><use href="#reload"/></svg></button>
-<button id="newBuild" class="primary" hidden><span aria-hidden="true">＋</span> Neuer Build</button>
-<button id="configure" hidden>Einrichten →</button>
+<button class="icon" id="reloadHome" title="Refresh" aria-label="Refresh overview"><svg><use href="#reload"/></svg></button>
+<button id="newBuild" class="primary" hidden><span aria-hidden="true">＋</span> New build</button>
+<button id="configure" hidden>Set up →</button>
 </div></div>
 <div id="setupHome"></div>
 <div id="box" class="panel" hidden>
-<h2>Mit ESPHome koppeln</h2>
-<p>Öffne in ESPHome <b>Settings → Send builds → Pair with a build server</b>. Verwende die oben angezeigte Adresse und den dort genannten Port. Vergleiche den Fingerabdruck und gib den Einmalschlüssel nur bei Übereinstimmung ein.</p>
+<h2>Pair with ESPHome</h2>
+<p>In ESPHome, open <b>Settings → Send builds → Pair with a build server</b>. Use the address and port shown above. Enter the one-time key only if the fingerprints match.</p>
 <pre id="banner"></pre>
 </div>
 <div class="layout">
 <article class="panel live">
 <div class="row spread">
 <div class="row identity"><span class="deviceIcon"><svg><use href="#chip"/></svg></span>
-<div><div class="row"><h2 id="jobTitle">Buildserver</h2><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
-<div id="receiver" class="muted">Empfänger startet …</div></div></div>
-<button id="stop" class="danger" hidden>Build abbrechen</button>
+<div><div class="row"><h2 id="jobTitle">Build server</h2><a id="run" target="_blank" rel="noopener noreferrer" hidden>Open GitHub run ↗</a></div>
+<div id="receiver" class="muted">Starting receiver…</div></div></div>
+<button id="stop" class="danger" hidden>Cancel build</button>
 </div>
 <div class="progressGroup">
-<div class="row spread"><strong id="status" role="status">Verbindung wird geprüft …</strong>
+<div class="row spread"><strong id="status" role="status">Checking connection…</strong>
 <div class="row duration"><span id="clockLine" hidden><svg><use href="#clock"/></svg><b id="elapsed"></b></span><b id="stageCount"></b></div></div>
-<div id="progress" role="progressbar" aria-label="Abgeschlossene Build-Phasen" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+<div id="progress" role="progressbar" aria-label="Completed build phases" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
 <div id="fill"></div></div>
-<ol id="phases"><li>Runner</li><li>Projekt</li><li>Vorbereitung</li><li>Kompilieren</li><li>Rückgabe</li></ol>
+<ol id="phases"><li>Runner</li><li>Upload</li><li>Prepare</li><li>Compile</li><li>Delivery</li></ol>
 </div>
-<div class="summary"><div><small>Cache beim Build</small><strong id="cache">–</strong></div>
-<div><small>Bis zum Übertragungslimit</small><strong id="time">–</strong></div></div>
+<div class="summary"><div><small>Build cache</small><strong id="cache">–</strong></div>
+<div><small>Time until transfer timeout</small><strong id="time">–</strong></div></div>
 </article>
 <div id="cacheHome"></div>
 </div>
 <article class="panel tablePanel">
-<div class="row spread title"><h2>Letzte Builds</h2><button class="link" id="moreHistory">Gesamter Verlauf →</button></div>
+<div class="row spread title"><h2>Recent builds</h2><button class="link" id="moreHistory">Full history →</button></div>
 <div id="recent"></div>
 </article>
 </section>
 <section role="tabpanel" aria-labelledby="tabHistory" id="history" hidden>
-<div class="titleRow"><div><h1>Build-Verlauf</h1><p>Die letzten 100 abgeschlossenen Builds dieser Brücke.</p></div>
-<button id="reloadHistory"><svg><use href="#reload"/></svg>Aktualisieren</button></div>
+<div class="titleRow"><div><h1>Build history</h1><p>The last 100 builds completed by this bridge.</p></div>
+<button id="reloadHistory"><svg><use href="#reload"/></svg>Refresh</button></div>
 <article class="panel tablePanel">
-<div class="filters"><input type="search" id="search" placeholder="YAML oder GitHub-Lauf suchen" aria-label="Verlauf durchsuchen">
-<select aria-label="Status filtern" id="filter"><option value="">Alle Ergebnisse</option><option value="success">Erfolgreich</option><option value="failed">Fehlgeschlagen</option><option value="cancelled">Abgebrochen</option><option value="interrupted">Unterbrochen</option></select></div>
+<div class="filters"><input type="search" id="search" placeholder="Search by YAML file or GitHub run" aria-label="Search build history">
+<select aria-label="Filter by status" id="filter"><option value="">All results</option><option value="success">Successful</option><option value="failed">Failed</option><option value="cancelled">Canceled</option><option value="interrupted">Interrupted</option></select></div>
 <p id="historyError" role="alert" hidden class="alert"></p>
 <div id="historyRows"></div>
 </article>
-<p class="muted">Erfolgreich bedeutet, dass die Firmware lokal übernommen wurde. Das Flashen erfolgt in ESPHome.</p>
+<p class="muted">A successful build means the local receiver has accepted the firmware. ESPHome handles flashing separately.</p>
 </section>
 <section role="tabpanel" aria-labelledby="tabCache" id="cacheView" hidden>
-<div class="titleRow"><div><h1>Cache-Übersicht</h1><p id="cacheScope">Verschlüsselte GitHub-Caches dieser Brücke.</p></div>
-<button id="reloadCache"><svg><use href="#reload"/></svg>Aktualisieren</button></div>
+<div class="titleRow"><div><h1>Cache overview</h1><p id="cacheScope">Encrypted GitHub caches for this bridge.</p></div>
+<button id="reloadCache"><svg><use href="#reload"/></svg>Refresh</button></div>
 <div class="layout cacheLayout">
 <div id="cacheDetail"></div>
-<article class="panel"><h2>Speicher dieser Brücke</h2>
-<dl><dt>Toolchains</dt><dd id="totalTools">–</dd><dt>Compiler-Objekte</dt><dd id="totalObjects">–</dd><dt>Insgesamt</dt><dd id="totalCache">–</dd><dt>Stand</dt><dd id="asOf">–</dd></dl>
-<small>GitHub kann die Belegung zeitverzögert melden. Beim Löschen bleiben YAML-Dateien, Firmware und Build-Verlauf erhalten.</small></article>
+<article class="panel"><h2>Storage used by this bridge</h2>
+<dl><dt>Toolchains</dt><dd id="totalTools">–</dd><dt>Compiler objects</dt><dd id="totalObjects">–</dd><dt>Total</dt><dd id="totalCache">–</dd><dt>Last updated</dt><dd id="asOf">–</dd></dl>
+<small>GitHub may take a while to report changes. Clearing the cache preserves YAML files, firmware and build history.</small></article>
 </div>
 <p id="cacheFeedback" class="notice" role="status" hidden></p>
-<p id="cacheLock" class="muted" hidden>Während eines Builds oder einer Bereinigung ist das Löschen gesperrt.</p>
+<p id="cacheLock" class="muted" hidden>You can delete caches once the current build or cleanup finishes.</p>
 <article class="panel tablePanel"><div class="title row spread">
-<div class="row"><h2>Cache je YAML</h2><span class="muted" id="filesCount"></span></div>
-<button id="clearAll" class="danger" disabled>Gesamten Cache löschen</button></div>
+<div class="row"><h2>Cache by YAML file</h2><span class="muted" id="filesCount"></span></div>
+<button id="clearAll" class="danger" disabled>Clear entire cache</button></div>
 <div id="cacheRows"></div></article>
-<p class="muted">Alle gespeicherten Versionen der jeweiligen YAML auf dem Standardbranch sind enthalten. Bei unbekannten Dateien erscheint die gekürzte Kennung.</p>
+<p class="muted">Each row includes all cached versions of a YAML file on the default branch. The short ID identifies files with no known name.</p>
 </section>
 <section role="tabpanel" aria-labelledby="tabSettings" id="settings" hidden>
-<div class="titleRow"><div><h1>Einstellungen</h1><p>Änderungen in Home Assistant unter Konfiguration speichern und das Add-on neu starten.</p></div></div>
+<div class="titleRow"><div><h1>Settings</h1><p>Save changes under Configuration in Home Assistant, then restart the add-on.</p></div></div>
 <div id="setupSettings">
 <details id="setup">
 <summary>
 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6M9 11h4"/></svg>
-<span>Eigenes Build-Repo einrichten<small>GitHub-Vorlage und Anleitung in 5 Schritten</small></span>
+<span>Set up your build repository<small>GitHub template and five-step setup guide</small></span>
 </summary>
 <ol class="steps">
-<li><h3>Vorlage herunterladen</h3>
-<p>Entpacke die ZIP auf deinem Rechner in einen leeren Ordner. Öffne den Ordner, in dem <code>runner.py</code> liegt. Das ist die oberste Ebene des Repos.</p>
-<a id="template" class="download" href="./esphome-build-repo.zip" download="esphome-build-repo.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Repo-Vorlage herunterladen</a>
-<details class="more"><summary>Welche Dateien gehören ins Repo?</summary>
-<p>Übernimm den kompletten Inhalt einschließlich versteckter Dateien. Prüfe insbesondere diese Pfade.</p>
+<li><h3>Download the template</h3>
+<p>Extract the ZIP file into an empty folder on your computer. The folder containing <code>runner.py</code> is the repository root.</p>
+<a id="template" class="download" href="./esphome-build-repo.zip" download="esphome-build-repo.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download repository template</a>
+<details class="more"><summary>Which files belong in the repository?</summary>
+<p>Copy the entire contents, including hidden files. Check that the following paths are present.</p>
 <ul class="files">
-<li><code>.github/workflows/esphome-remote.yml</code> startet den Workflow.</li>
-<li><code>.github/actions/remote/</code> enthält <code>action.yml</code>, <code>main.cjs</code> und <code>cache.cjs</code>.</li>
-<li><code>runner.py</code> und <code>build_cache.py</code> steuern Builds und Cache.</li>
-<li><code>bridge/</code> enthält das Add-on inklusive <code>repo-assets.zip</code>. Lass dieses innere Archiv unverändert.</li>
-<li><code>examples/</code> enthält <code>probe.yaml</code>.</li>
-<li><code>tests/</code>, <code>README.md</code> und <code>.gitignore</code> ergänzen die Vorlage.</li>
+<li><code>.github/workflows/esphome-remote.yml</code> defines the workflow.</li>
+<li><code>.github/actions/remote/</code> contains <code>action.yml</code>, <code>main.cjs</code> and <code>cache.cjs</code>.</li>
+<li><code>runner.py</code> and <code>build_cache.py</code> manage builds and caching.</li>
+<li><code>bridge/</code> contains the add-on and <code>repo-assets.zip</code>. Keep this inner archive intact.</li>
+<li><code>examples/</code> contains <code>probe.yaml</code>.</li>
+<li><code>tests/</code>, <code>README.md</code>, <code>AGENTS.md</code>, and <code>.gitignore</code> complete the template.</li>
 </ul>
 </details>
 </li>
-<li><h3>Privates GitHub-Repo erstellen</h3>
-<p>Wähle in <a href="https://desktop.github.com/" target="_blank" rel="noreferrer">GitHub Desktop ↗</a> <b>File → New repository</b>. Nenne es zum Beispiel <code>esphome-build</code>. Entpacke die Vorlage direkt in den neuen Repo-Ordner oder kopiere ihren gesamten Inhalt dorthin.</p>
-<p>Prüfe unter <b>Changes</b>, ob der Workflow und die lokale Action enthalten sind. Erstelle den Commit auf dem Standardbranch und wähle <b>Publish repository</b>. Lass <b>Keep this code private</b> aktiviert.</p>
-<details class="more"><summary>Alternativ mit Git und GitHub CLI</summary>
-<p>Öffne im frisch entpackten Ordner ein Terminal. Melde dich mit <code>gh auth login --scopes workflow</code> an und erlaube GitHub CLI den Git-Zugriff. Prüfe vor dem Commit die Ausgabe von <code>git status</code>.</p>
+<li><h3>Create a private GitHub repository</h3>
+<p>In <a href="https://desktop.github.com/" target="_blank" rel="noreferrer">GitHub Desktop ↗</a>, choose <b>File → New repository</b>. Name it <code>esphome-build</code> or choose another name. Extract or copy the entire template into the new repository folder.</p>
+<p>Under <b>Changes</b>, verify that the workflow and local action are present. Commit on the default branch and select <b>Publish repository</b>. Leave <b>Keep this code private</b> selected.</p>
+<details class="more"><summary>Alternative using Git and GitHub CLI</summary>
+<p>Open a terminal in the extracted folder. Run <code>gh auth login --scopes workflow</code> and allow GitHub CLI to configure Git access. Review <code>git status</code> before committing.</p>
 <pre id="gitCommands">git init -b main
-git add .github .gitignore README.md runner.py build_cache.py bridge examples tests
+git add .github .gitignore AGENTS.md README.md runner.py build_cache.py bridge examples tests
 git status --short</pre>
-<pre id="publishCommands">git commit -m "ESPHome Buildserver einrichten"
+<pre id="publishCommands">git commit -m "Set up the ESPHome build server"
 gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </details>
-<p class="notice">Lade nur die Vorlage hoch. Committe weder Gerätedateien noch <code>secrets.yaml</code> oder Zugangsdaten.</p>
+<p class="notice">Upload only the template. Keep device files, <code>secrets.yaml</code> and credentials out of Git.</p>
 </li>
-<li><h3>Workflow testen</h3>
-<p>Öffne im privaten Repo <b>Actions → ESPHome Remote Build → Run workflow</b>. Wähle den Standardbranch und lass die drei Textfelder einschließlich <code>release_id</code> leer. Belasse das Zeitlimit für den Selbsttest bei 45 Minuten. Der Test lädt verschlüsselte Testdaten in einen temporären Release-Entwurf, liest sie zurück und löscht den Entwurf. Er baut die App und kompiliert die ESP32-Probe zweimal. Er verbraucht Runner-Minuten.</p>
-<p>Fehlt der Workflow, prüfe, ob Actions aktiviert ist und <code>.github/workflows/</code> direkt im Repo liegt. Eine hochgeladene ZIP allein reicht nicht.</p>
-<a id="workflowLink" hidden target="_blank" rel="noreferrer">Workflow öffnen ↗</a>
+<li><h3>Test the workflow</h3>
+<p>In your private repository, open <b>Actions → ESPHome Remote Build → Run workflow</b>. Select the default branch. Leave all three text fields empty, including <code>release_id</code>. Keep the 45-minute timeout. The self-test uploads encrypted sample data to a draft release, reads it back and deletes the draft. It builds the add-on and compiles the ESP32 probe twice. This uses runner minutes.</p>
+<p>If the workflow is missing, check that Actions is enabled and <code>.github/workflows/</code> is in the repository root. GitHub needs the extracted files.</p>
+<a id="workflowLink" hidden target="_blank" rel="noreferrer">Open workflow ↗</a>
 </li>
-<li><h3>GitHub-Zugriff einrichten</h3>
-<p>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained GitHub-Token ↗</a> für genau dieses private Repo. Wähle <b>Actions → Read and write</b> und <b>Contents → Read and write</b>. Nur das Add-on benötigt diesen Token.</p>
-<p>Für jeden Build erstellt die Brücke einen eigenen unveröffentlichten Release-Entwurf. Projekt, Log-Blöcke und Firmware werden verschlüsselt übertragen. Die Brücke löscht den Entwurf nach dem Build. Der Workflow braucht Schreibzugriff auf Releases über das integrierte <code>GITHUB_TOKEN</code>.</p>
-<a id="releasesLink" hidden target="_blank" rel="noreferrer">Releases öffnen ↗</a>
+<li><h3>Configure GitHub access</h3>
+<p>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained GitHub token ↗</a> for this private repository only. Select <b>Actions → Read and write</b> and <b>Contents → Read and write</b>. Only the add-on needs this token.</p>
+<p>The bridge creates a draft release for each build. It encrypts the project, log batches and firmware in transit and deletes the draft after the build. The workflow needs permission to write releases using its built-in <code>GITHUB_TOKEN</code>.</p>
+<a id="releasesLink" hidden target="_blank" rel="noreferrer">Open releases ↗</a>
 </li>
-<li><h3>Add-on verbinden</h3>
-<p>Trage in Home Assistant unter <b>Konfiguration</b> die folgenden Werte ein.</p>
+<li><h3>Connect the add-on</h3>
+<p>In Home Assistant, open <b>Configuration</b> and enter these values.</p>
 <ul class="files">
-<li><code>repository</code> mit der URL deines privaten Repos, etwa <code>https://github.com/DEIN-NAME/esphome-build</code></li>
-<li><code>github_token</code> mit dem GitHub-Token</li>
+<li><code>repository</code> is the URL of your private repository, such as <code>https://github.com/YOUR-USERNAME/esphome-build</code></li>
+<li><code>github_token</code> is your GitHub token</li>
 </ul>
-<p>Alle weiteren Optionen haben Standardwerte. Falls du die Workflow-Datei umbenennst, trage den neuen Dateinamen unter <code>workflow_file</code> ein. Verwende in ESPHome den unter <code>build_port</code> eingestellten Port.</p>
-<p>Speichere die Einstellungen, starte das Add-on neu und wähle <b>GitHub prüfen</b>. Das prüft den Lesezugriff auf das private Repo und den aktiven Workflow. Kopple anschließend den Server in ESPHome und teste <b>Installieren → Manuell herunterladen</b> mit <code>examples/probe.yaml</code>.</p>
-<p>Ist das Kopplungsfenster inzwischen abgelaufen, starte das noch ungekoppelte Add-on erneut.</p>
-<a href="#action" id="toStatus">Weiter zu „GitHub prüfen“ ↓</a>
+<p>All other options have defaults. If you rename the workflow file, update <code>workflow_file</code>. Use the port specified by <code>build_port</code> in ESPHome.</p>
+<p>Save the settings, restart the add-on and select <b>Check GitHub</b>. This checks read access to the private repository and the active workflow. Pair the server in ESPHome and test <b>Install → Manual download</b> with <code>examples/probe.yaml</code>.</p>
+<p>If the pairing window has closed, restart the unpaired add-on.</p>
+<a href="#action" id="toStatus">Go to Check GitHub ↓</a>
 </li>
 </ol>
 </details>
 </div>
 <div class="layout preferences">
-<article class="panel"><h2>Aktive Einstellungen</h2>
+<article class="panel"><h2>Active settings</h2>
 <dl>
-<dt>Workflow-Datei</dt><dd id="workflow">–</dd>
-<dt>Warten auf Runner</dt><dd id="startLimit">–</dd>
-<dt>Build-Zeitlimit</dt><dd id="buildLimit">–</dd>
-<dt>Compiler-Prozesse</dt><dd id="processes">–</dd>
-<dt>GitHub-Cache</dt><dd id="mode">–</dd>
-<dt>Log-Blöcke</dt><dd id="logInterval">–</dd>
-<dt>GitHub-Abfrage</dt><dd id="pollInterval">–</dd>
-<dt>ESPHome-App</dt><dd id="slug">–</dd>
-<dt>Direktbuild im Add-on</dt><dd id="directMode">–</dd>
+<dt>Workflow file</dt><dd id="workflow">–</dd>
+<dt>Runner startup timeout</dt><dd id="startLimit">–</dd>
+<dt>Build timeout</dt><dd id="buildLimit">–</dd>
+<dt>Compiler processes</dt><dd id="processes">–</dd>
+<dt>GitHub cache</dt><dd id="mode">–</dd>
+<dt>Log uploads</dt><dd id="logInterval">–</dd>
+<dt>GitHub polling</dt><dd id="pollInterval">–</dd>
+<dt>ESPHome app</dt><dd id="slug">–</dd>
+<dt>Direct builds in the add-on</dt><dd id="directMode">–</dd>
 </dl>
-<small>Zum Build-Zeitlimit kommen fünf Minuten für die Übertragung hinzu.</small>
+<small>The bridge allows five extra minutes for transfers.</small>
 </article>
-<article class="panel"><h2>Verbindung</h2>
-<dl><dt>Repository</dt><dd id="repoName">–</dd><dt>Empfänger</dt><dd id="serverState">–</dd><dt>Port</dt><dd id="port">–</dd><dt>Im LAN erreichbar</dt><dd id="lan">–</dd><dt>Kopplung</dt><dd id="pairing">–</dd></dl>
-<div id="action" class="actions"><button id="check" disabled>GitHub prüfen</button><button id="reset" class="danger" hidden>Kopplung löschen</button></div>
+<article class="panel"><h2>Connection</h2>
+<dl><dt>Repository</dt><dd id="repoName">–</dd><dt>Receiver</dt><dd id="serverState">–</dd><dt>Port</dt><dd id="port">–</dd><dt>Available on LAN</dt><dd id="lan">–</dd><dt>Pairing</dt><dd id="pairing">–</dd></dl>
+<div id="action" class="actions"><button id="check" disabled>Check GitHub</button><button id="reset" class="danger" hidden>Remove pairing</button></div>
 <p role="status" id="checkResult"></p>
-<small>Die Kopplung zu löschen entfernt auch den lokalen Cache-Hauptschlüssel. Der Build-Verlauf bleibt erhalten.</small></article>
+<small>Removing the pairing also deletes the local cache master key. Build history stays intact.</small></article>
 </div>
 </section>
 <article class="panel cacheCard" id="cacheCard" hidden>
-<div class="row spread"><h2>GitHub-Cache</h2><svg><use href="#db"/></svg></div>
+<div class="row spread"><h2>GitHub cache</h2><svg><use href="#db"/></svg></div>
 <div class="cacheBody">
-<div id="ring" role="img" aria-label="Cache-Belegung"><div><b id="ratio">–</b><small id="ratioLabel">belegt</small></div></div>
-<div class="legend"><div>Toolchains<b id="tools">–</b></div><div>Objekte<b id="objects">–</b></div>
-<div id="otherLine" hidden>Sonstige<b id="other">–</b></div><div id="freeLine">Frei<b id="free">–</b></div></div>
+<div id="ring" role="img" aria-label="Cache usage"><div><b id="ratio">–</b><small id="ratioLabel">used</small></div></div>
+<div class="legend"><div>Toolchains<b id="tools">–</b></div><div>Objects<b id="objects">–</b></div>
+<div id="otherLine" hidden>Other<b id="other">–</b></div><div id="freeLine">Free<b id="free">–</b></div></div>
 </div>
-<div class="row spread cacheFooter"><strong id="storage">Lade Cache …</strong><button class="link" id="moreCache">Details →</button></div>
+<div class="row spread cacheFooter"><strong id="storage">Loading cache…</strong><button class="link" id="moreCache">Details →</button></div>
 <small id="cacheError" hidden role="status"></small>
 </article>
 <dialog id="direct" aria-labelledby="dialogTitle">
-<div class="row spread"><h2 id="dialogTitle">Direktbuild ohne Flashen</h2><button class="icon" id="close" aria-label="Schließen">×</button></div>
-<label for="device">Gerät auswählen</label><select id="device"><option value="">Geräte laden …</option></select>
-<p id="hint"></p><div class="actions"><button class="primary" id="build" disabled>Build starten</button><button id="refresh">Liste neu laden</button></div>
+<div class="row spread"><h2 id="dialogTitle">Build without flashing</h2><button class="icon" id="close" aria-label="Close">×</button></div>
+<label for="device">Select a device</label><select id="device"><option value="">Loading devices…</option></select>
+<p id="hint"></p><div class="actions"><button class="primary" id="build" disabled>Start build</button><button id="refresh">Refresh list</button></div>
 </dialog>
 <dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearSelection clearInfo clearEffect">
-<h2 id="clearTitle">Cache löschen?</h2>
+<h2 id="clearTitle">Clear cache?</h2>
 <strong id="clearSelection"></strong>
 <p id="clearInfo"></p>
-<p id="clearEffect">Alle Versionen der ausgewählten Toolchains und Compiler-Objekte werden auf GitHub gelöscht. Der nächste Build kann länger dauern.</p>
-<div class="actions"><button id="cancelClear" autofocus>Abbrechen</button><button id="confirmClear" class="danger">Cache löschen</button></div>
+<p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
+<div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome GitHub Bridge · 0.9.0 <span>Der Runner erhält beim Kompilieren die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</span></footer>
+<footer>ESPHome GitHub Bridge · 0.10.0 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

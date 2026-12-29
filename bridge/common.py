@@ -28,15 +28,15 @@ async def run_blocking(fn, *args, **kwargs):
 
 def unpack(state):
     if not isinstance(state, dict) or set(state) != set(NAMES):
-        raise ValueError("Unerwartete Dateien in der Kopplung")
+        raise ValueError("Unexpected files in pairing data")
     files = {k: base64.b64decode(v, validate=True) for k, v in state.items()}
     key, meta, peers = (files[name] for name in NAMES)
     if len(key) != 32 or sum(map(len, files.values())) > 64 * 1024:
-        raise ValueError("Ungültige Identität")
+        raise ValueError("Invalid identity")
     if not isinstance(json.loads(meta), dict) or b'"dashboard_id"' not in meta:
-        raise ValueError("Dashboard-ID fehlt")
+        raise ValueError("Missing dashboard ID")
     if not json.loads(peers) or not re.search(rb'"pin_sha256"\s*:\s*"[A-Fa-f0-9]{64}"', peers):
-        raise ValueError("Freigegebener Peer fehlt")
+        raise ValueError("Missing approved peer")
     return files
 
 
@@ -46,7 +46,7 @@ def snapshot(folder):
         with open(folder / name, "rb", opener=lambda p, f: os.open(
                 p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as src:
             if not stat.S_ISREG(os.fstat(src.fileno()).st_mode):
-                raise ValueError("Keine reguläre Datei")
+                raise ValueError("Expected a regular file")
             state[name] = base64.b64encode(src.read(65537)).decode()
     unpack(state)
     return state
@@ -76,7 +76,7 @@ def save_new(state, path: Path):
 async def send(writer, obj):
     line = json.dumps(obj, separators=(",", ":")).encode() + b"\n"
     if len(line) > MAX_LINE:
-        raise ValueError("Nachricht zu groß")
+        raise ValueError("Message too large")
     writer.write(line)
     await asyncio.wait_for(writer.drain(), 10)
 
@@ -84,10 +84,10 @@ async def send(writer, obj):
 async def receive(reader, timeout=30):
     line = await asyncio.wait_for(reader.readline(), timeout)
     if not line:
-        raise ConnectionError("Steuerkanal beendet")
+        raise ConnectionError("Control channel closed")
     if len(line) > MAX_LINE:
-        raise ValueError("Nachricht zu groß")
+        raise ValueError("Message too large")
     obj = json.loads(line)
     if not isinstance(obj, dict):
-        raise ValueError("Ungültige Nachricht")
+        raise ValueError("Invalid message")
     return obj

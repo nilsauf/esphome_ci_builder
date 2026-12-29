@@ -25,17 +25,17 @@ RESULT = "result.enc"
 def encode(meta, blob=b""):
     header = json.dumps(meta, separators=(",", ":")).encode()
     if len(header) > 8192 or len(blob) > transfer.LIMIT:
-        raise Problem("Ungültige Dateigröße.")
+        raise Problem("Invalid file size.")
     return header + b"\n" + blob
 
 
 def decode(data):
     header, sep, blob = data.partition(b"\n")
     if len(header) > 8192 or not sep or len(blob) > transfer.LIMIT:
-        raise Problem("Ungültiges Build-Paket.")
+        raise Problem("Invalid build package.")
     meta = json.loads(header)
     if not isinstance(meta, dict):
-        raise Problem("Ungültige Build-Metadaten.")
+        raise Problem("Invalid build metadata.")
     return meta, blob
 
 
@@ -68,4 +68,4 @@ class Exchange:
         try:
             return self._cipher.decrypt(data[:12], data[12:], name.encode())
         except Exception as exc:
-            raise Problem("Datei beschädigt oder falscher Build-Schlüssel.") from exc
+            raise Problem("The file is damaged or the build key is incorrect.") from exc

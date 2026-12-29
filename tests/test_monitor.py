@@ -28,8 +28,8 @@ class Journal(unittest.TestCase):
         book = history.BuildHistory(self.path)
         with patch.object(book, "_save"):
             for i in range(1, history.KEEP + 1):
-                with book.track(FILE, REPO, "Aus"):
-                    book.advance("return", i, "Aus")
+                with book.track(FILE, REPO, "Off"):
+                    book.advance("return", i, "Off")
         with patch.object(history.time, "monotonic", side_effect=[100, 103, 113, 120]):
             with book.track(FILE, REPO, history.CHECKING):
                 book.advance("compile", 101, "Toolchains")
@@ -44,6 +44,17 @@ class Journal(unittest.TestCase):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(book.names("home/another"), {})
 
+    def test_legacy_cache_label_does_not_change_the_saved_record(self):
+        book = history.BuildHistory(self.path)
+        with book.track(FILE, REPO, "legacy label"):
+            pass
+        saved = self.path.read_bytes()
+        row = history.BuildHistory(self.path).completed()[0]
+        self.assertEqual(row["cache"], "Unknown")
+        self.assertEqual(row["name"], FILE.name)
+        self.assertIn(b"legacy label", saved)
+        self.assertEqual(self.path.read_bytes(), saved)
+
     def test_restart_records_interruption_and_last_confirmed_time(self):
         book = history.BuildHistory(self.path)
         with book.track(FILE, REPO, history.CHECKING):
@@ -54,7 +65,7 @@ class Journal(unittest.TestCase):
             item = restarted.completed()[0]
             self.assertEqual(item["status"], "interrupted")
             self.assertEqual(item["duration"], 19)
-            self.assertEqual(item["cache"], "Unbekannt")
+            self.assertEqual(item["cache"], "Unknown")
             self.assertEqual(history.BuildHistory(self.path).completed(), [item])
 
     def test_invalid_or_unwritable_file_does_not_prevent_build(self):
@@ -62,8 +73,8 @@ class Journal(unittest.TestCase):
             self.path.write_text(text)
             self.assertTrue(history.BuildHistory(self.path).warning)
         book = history.BuildHistory(self.path.parent / "missing" / "data")
-        with book.track(FILE, REPO, "Aus"):
-            book.advance("return", 1, "Aus")
+        with book.track(FILE, REPO, "Off"):
+            book.advance("return", 1, "Off")
         self.assertTrue(book.warning)
         self.assertEqual(book.completed()[0]["status"], "success")
 
@@ -86,8 +97,8 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
                     key=f"{ns}-{'1'*64}-{group}-{num}-1-0123456789abcdef")
 
     async def test_sizes_include_only_valid_installation_and_ref_across_pages(self):
-        with self.b.history.track(FILE, REPO, "Aus"):
-            self.b.history.advance("return", 42, "Aus")
+        with self.b.history.track(FILE, REPO, "Off"):
+            self.b.history.advance("return", 42, "Off")
         other = Path("peer/two/test.yaml")
         rows = [self.entry(i) for i in range(1, 101)]
         rows += [rows[0], self.entry(102, other), self.entry(103, group="objects"),
@@ -144,7 +155,7 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
         self.remote.cache_entries.assert_awaited_once()
         self.remote.cache_entries.return_value = [dict(self.entry(1), size_in_bytes=-2)]
         stale = await view.read(refresh=True)
-        self.assertIn("Größe", stale["error"])
+        self.assertIn("size", stale["error"])
         self.assertEqual(stale["total"], 10)
         self.assertEqual(stale["checked"], a["checked"])
         self.remote.cache_entries.return_value = []
@@ -185,8 +196,8 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
 
     async def test_delete_one_then_all_preserves_other_branches_and_installations(self):
         other = Path("peer/two/test.yaml")
-        with self.b.history.track(FILE, REPO, "Aus"):
-            self.b.history.advance("return", 42, "Aus")
+        with self.b.history.track(FILE, REPO, "Off"):
+            self.b.history.advance("return", 42, "Off")
         before = self.b.registry().select(FILE)
         unchanged = self.b.registry().select(other)
         saved = self.b.history.path.read_bytes()
@@ -291,7 +302,7 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, expected)
             result = await response.json()
             if expected == 502:
-                self.assertIn("ungültig", result["error"])
+                self.assertIn("invalidated", result["error"])
                 self.assertNotIn("private-token", result["error"])
             self.assertNotEqual(before, self.b.registry().select(FILE))
             self.assertEqual(self.remote.purge.await_args.args[0],
@@ -300,8 +311,8 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["deleted"], 1)
 
     async def test_ingress_routes_and_no_credentials_in_monitor_data(self):
-        with self.b.history.track(FILE, REPO, "Aus"):
-            self.b.history.advance("return", 123, "Aus")
+        with self.b.history.track(FILE, REPO, "Off"):
+            self.b.history.advance("return", 123, "Off")
 
         async def ingress(req):
             return await self.b.handle(req.clone(remote="172.30.32.2"))

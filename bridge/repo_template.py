@@ -12,7 +12,7 @@ PROJECT = (
     ".github/actions/remote/action.yml",
     ".github/actions/remote/main.cjs",
     ".github/actions/remote/cache.cjs",
-    ".gitignore", "runner.py", "build_cache.py", "README.md",
+    ".gitignore", "runner.py", "build_cache.py", "README.md", "AGENTS.md",
     "examples/probe.yaml",
     "tests/cache_action.cjs", "tests/cache_keys.json", "tests/ui.cjs", "tests/test_adapter.py",
     "tests/test_automation.py", "tests/test_bridge.py", "tests/test_cache.py", "tests/test_monitor.py",
@@ -24,7 +24,7 @@ ADDON = (
     "history.py", "cache_overview.py", "settings.py", "github_api.py", "exchange.py", "command.py", "remote.py", "session.py",
     "app.py", "common.py", "cache_keys.py", "compiler.py", "dashboard.py",
     "receiver.py", "smoke.py", "transfer.py", "index.html", "ui.css", "ui.js", "repo_template.py",
-    "config.yaml", "DOCS.md", "Dockerfile", "translations/de.yaml",
+    "config.yaml", "DOCS.md", "Dockerfile",
     "translations/en.yaml", ASSETS,
 )
 

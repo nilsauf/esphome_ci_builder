@@ -51,8 +51,8 @@ const s = {repo:'user/esp',csrf:'sample',active:false,ready:false,paired:false,
   settings:{esphome_slug:'local_esphome',build_port:16055,workflow_file:'esphome-remote.yml',direct_build_enabled:true,
     cache_enabled:true,cache_mode:'all',ccache_size_mb:512,runner_start_timeout_minutes:10,
     build_timeout_minutes:25,log_interval_seconds:12,poll_interval_seconds:5,compile_process_limit:0},
-  message:'Bereit',lan:true,receiver:'Bitte koppeln',countdown:0,banner:'Testcode',
-  revision:0,recent:[],current:null,cache:'Aktiv',result:''};
+  message:'Ready',lan:true,receiver:'Pair the receiver',countdown:0,banner:'Test code',
+  revision:0,recent:[],current:null,cache:'Enabled',result:''};
 const job={name:'probe.yaml',repo:s.repo,run:100,short:'abcd112233',started:1760000000,
            status:'running',cache:'Toolchains, Compiler',phase:'compile',duration:93};
 const MB=1024**2;
@@ -75,20 +75,20 @@ async function fetch(url,opt) {
   if (url==='./cache/clear') {
     assert.equal(opt.headers['Content-Type'],'application/json');
     deletions.push(JSON.parse(opt.body));
-    if (deletions.length===1) return {ok:false,json:async()=>({error:'Auswahl veraltet'})};
+    if (deletions.length===1) return {ok:false,json:async()=>({error:'Selection expired'})};
     cache={...cache,tools:0,objects:0,total:0,files:[],delete_all_id:undefined};
     return reply({deleted:3});
   }
   if (url==='./build') {
     assert.equal(JSON.parse(opt.body).configuration,job.name);
-    Object.assign(s,{active:true,current:job,ready:true,countdown:1800,banner:'',message:'GitHub kompiliert …'});
+    Object.assign(s,{active:true,current:job,ready:true,countdown:1800,banner:'',message:'Compiling on GitHub…'});
   }
   if (url==='./stop') {
     s.recent.unshift({...job,status:'cancelled'});
     s.revision++;
     Object.assign(s,{active:false,current:null,ready:false,countdown:0});
   }
-  if (url==='./check') s.message='Zugriff erfolgreich';
+  if (url==='./check') s.message='Access confirmed';
   return reply(s);
 }
 const document={
@@ -108,19 +108,20 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.workflowLink.href,'https://github.com/user/esp/actions/workflows/esphome-remote.yml');
   assert.equal(els.releasesLink.href,'https://github.com/user/esp/releases');
   assert.equal(els.setup.open,false);
-  assert.equal(els.receiver.textContent,'Bitte koppeln');
+  assert.equal(els.receiver.textContent,'Pair the receiver');
   assert.equal(els.slug.textContent,'local_esphome');
-  assert.match(els.endpoint.textContent,/HA-IP.*16055/);
-  assert.equal(els.banner.textContent,'Testcode');
+  assert.match(els.endpoint.textContent,/Home Assistant IP.*16055/);
+  assert.equal(els.banner.textContent,'Test code');
   assert.equal(els.newBuild.hidden,true);
-  assert.equal(els.ratio.textContent,'50 %');
+  assert.equal(els.ratio.textContent,'50%');
+  assert.equal(els.storage.textContent,'512 MB of 1 GB');
   assert.equal(els.other.textContent,'128 MB');
   assert.equal(els.free.textContent,'512 MB');
   assert.equal(els.cacheCard.parent,els.cacheHome);
   assert.deepEqual(paths,['./status','./cache']);
 
   s.paired=true;
-  s.receiver='Bereit für Installieren';
+  s.receiver='Ready for installation';
   await poll();
   assert.equal(els.newBuild.hidden,false);
   els.newBuild.onclick();
@@ -142,33 +143,34 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.progress.attrs['aria-valuenow'],'3');
   assert.equal(els.fill.style.width,'60%');
   assert.ok(els.clearAll.disabled&&rowDelete().disabled);
-  assert.match(els.stageCount.textContent,/4 von 5/);
+  assert.match(els.stageCount.textContent,/4 of 5/);
   assert.equal(els.newBuild.hidden,true);
   els.stop.onclick();
   await flush();
   assert.equal(els.box.hidden,true);
   assert.equal(els.banner.textContent,'');
   assert.equal(els.phases.children[3].className,'stopped');
-  assert.match(els.recent.textContent,/Abgebrochen/);
+  assert.match(els.recent.textContent,/Canceled/);
+  assert.match(els.recent.textContent,/\d{1,2}\/\d{1,2}\/\d{2}, \d{1,2}:\d{2}\s[AP]M/);
   assert.equal(els.stop.hidden,true);
 
   els.moreHistory.onclick();
   await flush();
   assert.equal(els.home.hidden,true);
   assert.equal(els.history.hidden,false);
-  s.recent.unshift({...job,name:'<b>Küche</b>.yaml',run:101,phase:'return',status:'success'});
+  s.recent.unshift({...job,name:'<b>Kitchen</b>.yaml',run:101,phase:'return',status:'success'});
   s.revision++;
   await poll();
   await flush();
-  assert.match(els.historyRows.textContent,/<b>Küche<\/b>/);
+  assert.match(els.historyRows.textContent,/<b>Kitchen<\/b>/);
   assert.equal(els.fill.style.width,'100%');
   assert.ok(els.phases.children.every(li=>li.className==='done'));
-  els.search.value='küche';
+  els.search.value='kitchen';
   els.search.oninput();
   assert.doesNotMatch(els.historyRows.textContent,/probe.yaml/);
   els.filter.value='cancelled';
   els.filter.onchange();
-  assert.match(els.historyRows.textContent,/Keine passenden/);
+  assert.match(els.historyRows.textContent,/No matching/);
   els.search.value='#100';
   els.search.oninput();
   assert.match(els.historyRows.textContent,/probe.yaml/);
@@ -183,11 +185,11 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await els.reloadCache.onclick();
   assert.equal(paths.at(-1),'./cache?refresh=1');
   assert.equal(els.freeLine.hidden,true);
-  assert.equal(els.ratioLabel.textContent,'YAMLs');
+  assert.equal(els.ratioLabel.textContent,'file');
   const fresh=cache;
-  cache={error:'Ausfall'};
+  cache={error:'Outage'};
   await els.reloadCache.onclick();
-  assert.match(els.cacheError.textContent,/Ausfall.*Letzter/);
+  assert.match(els.cacheError.textContent,/Outage.*Showing/);
   assert.equal(els.totalCache.textContent,'384 MB');
   assert.ok(els.clearAll.disabled&&rowDelete().disabled);
   cache=fresh;
@@ -196,7 +198,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   rowDelete().onclick();
   assert.ok(els.clearDialog.open);
   assert.match(els.clearSelection.textContent,/probe.yaml.*abcd112233/);
-  assert.match(els.clearInfo.textContent,/user\/esp.*main.*3 Einträge.*384 MB/);
+  assert.match(els.clearInfo.textContent,/user\/esp.*main.*3 entries.*384 MB/);
   els.cancelClear.onclick();
   assert.ok(!els.clearDialog.open);
   assert.equal(deletions.length,0);
@@ -209,10 +211,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   rowDelete().onclick();
   await els.confirmClear.onclick();
   assert.deepEqual(deletions,[{scope:'yaml',delete_id:'one-file'}]);
-  assert.match(els.cacheFeedback.textContent,/veraltet/);
+  assert.match(els.cacheFeedback.textContent,/expired/);
   assert.equal(els.cacheFeedback.className,'alert');
   els.clearAll.onclick();
-  assert.match(els.clearSelection.textContent,/Alle YAMLs dieser Brücke/);
+  assert.match(els.clearSelection.textContent,/All YAML files on this bridge/);
   const submitted=els.confirmClear.onclick();
   assert.equal(els.clearAll.disabled,true);
   await els.confirmClear.onclick();
@@ -220,10 +222,10 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(deletions.length,2);
   assert.deepEqual(deletions[1],{scope:'all',delete_id:'all-files'});
   assert.deepEqual(paths.slice(-2),['./cache/clear','./cache?refresh=1']);
-  assert.match(els.cacheFeedback.textContent,/3 Einträge.*gelöscht/);
+  assert.match(els.cacheFeedback.textContent,/3 entries.*deleted/);
   assert.equal(els.totalCache.textContent,'0 B');
   assert.equal(els.clearAll.disabled,true);
-  assert.match(els.cacheRows.textContent,/keine Cache-Einträge/);
+  assert.match(els.cacheRows.textContent,/No GitHub cache entries/);
 
   s.lan=false;
   Object.assign(s.settings,{build_port:16543,workflow_file:'custom.yaml',
@@ -233,15 +235,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   const slowPoll=poll();
   await els.check.onclick();
   await slowPoll;
-  assert.equal(els.checkResult.textContent,'Zugriff erfolgreich');
+  assert.equal(els.checkResult.textContent,'Access confirmed');
   assert.equal(els.endpoint.textContent,'127.0.0.1:16543');
   assert.equal(els.workflowLink.href,'https://github.com/user/esp/actions/workflows/custom.yaml');
   assert.equal(els.startLimit.textContent,'6 min');
   assert.equal(els.buildLimit.textContent,'40 min');
   assert.equal(els.processes.textContent,'2');
-  assert.match(els.mode.textContent,/Nur Objekte.*256 MB/);
-  assert.equal(els.logInterval.textContent,'Alle 15 s');
-  assert.equal(els.pollInterval.textContent,'Alle 3 s');
+  assert.match(els.mode.textContent,/Objects only.*256 MB/);
+  assert.equal(els.logInterval.textContent,'Every 15 s');
+  assert.equal(els.pollInterval.textContent,'Every 3 s');
   assert.ok(els.error.hidden);
 
   // The guide opens just once on a fresh install and works without GitHub.
@@ -268,7 +270,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   s.settings.cache_enabled=false;
   await poll();
   assert.equal(els.newBuild.hidden,true);
-  assert.equal(els.mode.textContent,'Aus');
+  assert.equal(els.mode.textContent,'Off');
   assert.equal(paths.at(-1),'./status');
   console.log('Dashboard tabs, phase markers, history, cache deletion, settings and setup guide OK');
 })().catch(err=>{console.error(err); process.exitCode=1;});

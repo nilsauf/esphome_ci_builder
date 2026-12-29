@@ -30,9 +30,9 @@ class BuildSession:
         self._generation = 0
         self._direct = self._run_id = None
         self._end = 0
-        self._message = "GitHub wartet auf einen Build"
+        self._message = "Waiting for a build"
         self._result = ""
-        self._cache = "Aktiv" if remote.cache_enabled else "Aus"
+        self._cache = "Enabled" if remote.cache_enabled else "Off"
 
     @property
     def active(self):
@@ -47,7 +47,7 @@ class BuildSession:
         # A dashboard action must never wait behind an active build and then
         # silently delete the cache that build just created.
         if self.busy:
-            raise Conflict("Ein Auftrag läuft. Bitte nach Abschluss erneut versuchen.")
+            raise Conflict("A job is in progress. Try again when it finishes.")
         async with self._serial:
             yield
 
@@ -62,10 +62,10 @@ class BuildSession:
 
     def request(self, name):
         if self.busy:
-            raise Problem("Auftrag aktiv.")
+            raise Problem("A job is already running.")
         self._result = ""
         self._run_id = None
-        self._message = "Warte auf den Device Builder …"
+        self._message = "Waiting for Device Builder…"
         self._direct = asyncio.create_task(self._request(name))
 
     async def _request(self, name):
@@ -75,15 +75,15 @@ class BuildSession:
                 while await self._dashboard.request_compile(name) is None:
                     await asyncio.sleep(2)
                 if not self._jobs:
-                    self._message = "Auftrag an ESPHome übergeben"
+                    self._message = "Job submitted to ESPHome"
         except Exception as exc:
-            self._result = str(exc) if isinstance(exc, Problem) else "ESPHome-Auftrag nicht bestätigt."
+            self._result = str(exc) if isinstance(exc, Problem) else "ESPHome did not confirm the job."
             if not self._jobs:
-                self._message = "Direktbuild nicht bestätigt"
+                self._message = "Direct build not confirmed"
 
     def stop(self):
         self._generation += 1
-        self._message = "Build abgebrochen"
+        self._message = "Build canceled"
         if self._direct and not self._direct.done():
             self._direct.cancel()
         for job in self._jobs:
@@ -111,19 +111,19 @@ class BuildSession:
             elif request == {"command": "clean-all"}:
                 path = None
             else:
-                raise Problem("Unbekannter Auftrag.")
+                raise Problem("Unknown command.")
             if command == "compile":
                 self._jobs.add(task)
             async with self._serial:
                 if command != "compile":
                     await self._clean(path, writer)
                 elif generation == self._generation and not reader.at_eof():
-                    self._cache = CHECKING if self._remote.cache_enabled else "Aus"
+                    self._cache = CHECKING if self._remote.cache_enabled else "Off"
                     with self.history.track(path, self._remote.repo, self._cache):
                         await self._compile(path, reader, writer)
                     self.overview.invalidate()
         except Exception as exc:
-            msg = str(exc) if isinstance(exc, Problem) else "Build-Übertragung fehlgeschlagen."
+            msg = str(exc) if isinstance(exc, Problem) else "Build transfer failed."
             self._message = self._result = msg
             with suppress(OSError, TimeoutError):
                 await c.send(writer, {"event": "log", "line": msg})
@@ -135,12 +135,12 @@ class BuildSession:
     async def _compile(self, path, reader, writer):
         self._run_id = None
         self._result = ""
-        self._message = "Empfange Projekt …"
+        self._message = "Receiving project…"
         await c.send(writer, {"event": "send"})
         request = await c.receive(reader)
         config, _, data = t.project(request["path"], request["data"])
         if config != path:
-            raise Problem("Projekt passt nicht zum Build-Auftrag.")
+            raise Problem("The project does not match the build request.")
         blob = await t.read_blob(reader, request["size"])
         meta = {"file": keys.file_id(path), "path": str(path), "data": str(data)}
         if self._remote.cache_enabled:
@@ -157,11 +157,11 @@ class BuildSession:
                 self._end = time.monotonic() + self._remote.build.transfer_seconds
             if "hits" in state:
                 hits = state["hits"]
-                self._cache = ("Aus" if hits is None else
+                self._cache = ("Off" if hits is None else
                                ", ".join(label for key, label in (("tools", "Toolchains"),
                                                                   ("objects", "Compiler"))
-                                         if key in hits) or "Leer · neuer Build")
-                await log("GitHub Actions · Cache " + self._cache)
+                                         if key in hits) or "Miss")
+                await log("GitHub Actions · Cache · " + self._cache)
             self.history.advance(state.get("phase"), self._run_id, self._cache)
             await log("GitHub Actions · " + message)
 
@@ -170,23 +170,23 @@ class BuildSession:
         try:
             done, _ = await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
             if disconnected in done:
-                self._message = "Build in ESPHome abgebrochen"
+                self._message = "Build canceled in ESPHome"
                 raise asyncio.CancelledError
             # The next frame is the local publisher's acknowledgement.
             disconnected.cancel()
             await asyncio.gather(disconnected, return_exceptions=True)
             result = work.result()
             if result is None:
-                raise Problem("Kompilierung fehlgeschlagen. Ausgabe in ESPHome prüfen.")
+                raise Problem("Compilation failed. Check the output in ESPHome.")
             await c.send(writer, {"event": "result", "rc": 0, "size": len(result)})
             writer.write(result)
             await asyncio.wait_for(writer.drain(), 180)
             try:
                 if await c.receive(reader, 180) != {"event": "published"}:
-                    raise Problem("Firmware-Übernahme nicht bestätigt.")
+                    raise Problem("The receiver did not confirm firmware delivery.")
             except (ConnectionError, TimeoutError) as exc:
-                raise Problem("Firmware-Übernahme nicht bestätigt.") from exc
-            self._message = "Firmware an ESPHome übergeben"
+                raise Problem("The receiver did not confirm firmware delivery.") from exc
+            self._message = "Firmware delivered to ESPHome"
         finally:
             self._end = 0
             disconnected.cancel()
@@ -198,27 +198,28 @@ class BuildSession:
         async with self.maintenance():
             selection = self.overview.selection(scope, delete_id)
             if selection is None:
-                raise Conflict("Cache-Auswahl veraltet. Bitte aktualisieren und erneut auswählen.")
+                raise Conflict("The cache selection has expired. Refresh and select it again.")
             registry, digest, branch = selection
             if await self._remote.branch() != branch:
                 self.overview.invalidate()
-                raise Conflict("Standardbranch geändert. Bitte die Cache-Übersicht aktualisieren.")
+                raise Conflict("The default branch has changed. Refresh the cache overview.")
             return await self._purge(registry, digest, branch)
 
     async def _purge(self, registry, digest, branch=None):
         prefix = registry.rotate_digest(digest)
-        self._cache = "Zurückgesetzt"
+        self._cache = "Reset"
         try:
             return await self._remote.purge(prefix, branch=branch)
         except Exception as exc:
-            raise Problem("Alter Cache ungültig. Löschen bei GitHub nicht vollständig bestätigt. "
-                          "Actions-Schreibrecht prüfen und Löschung wiederholen.") from exc
+            raise Problem("Old cache invalidated. GitHub did not confirm all deletions. "
+                          "Check Actions write access and try deleting again.") from exc
         finally:
             # A failed purge can still have deleted a subset of the entries.
             self.overview.invalidate()
 
     async def _clean(self, path, writer):
         count = await self._purge(self._registry(), None if path is None else keys.file_id(path))
-        self._result = f"Cache geleert. {count} GitHub-Cache-Einträge gelöscht."
+        noun = "entry" if count == 1 else "entries"
+        self._result = f"Cache cleared. Deleted {count} GitHub cache {noun}."
         await c.send(writer, {"event": "log", "line": self._result})
         await c.send(writer, {"event": "result", "rc": 0})

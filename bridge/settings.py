@@ -12,7 +12,7 @@ INGRESS_PORT = 18099
 
 def integer(name, value, low, high):
     if type(value) is not int or not low <= value <= high:
-        raise Problem(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.")
+        raise Problem(f"{name} must be an integer from {low} to {high}.")
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ class BuildOptions:
         integer("compile_process_limit", self.compile_process_limit, 0, 16)
         integer("ccache_size_mb", self.ccache_size_mb, 64, 2048)
         if self.cache_mode not in ("all", "tools", "objects"):
-            raise Problem("cache_mode muss all, tools oder objects sein.")
+            raise Problem("cache_mode must be all, tools or objects.")
 
     def payload(self):
         return asdict(self)
@@ -38,7 +38,7 @@ class BuildOptions:
     @classmethod
     def from_payload(cls, data):
         if not isinstance(data, dict) or set(data) != {f.name for f in fields(cls)}:
-            raise Problem("Unvollständige oder unbekannte Build-Optionen.")
+            raise Problem("Missing or unrecognized build options.")
         return cls(**data)
 
     @property
@@ -67,31 +67,31 @@ class Settings:
     @classmethod
     def parse(cls, raw):
         if not isinstance(raw, dict):
-            raise Problem("Add-on-Konfiguration prüfen.")
+            raise Problem("Check the add-on configuration.")
         # Supervisor may keep obsolete keys from a previous installation.
         local = {f.name: raw[f.name] for f in fields(cls) if f.name != "build" and f.name in raw}
         for key in ("github_token", "repository"):
             if local.get(key) is None:
                 local[key] = ""
             if not isinstance(local[key], str):
-                raise Problem(f"{key} muss Text sein.")
+                raise Problem(f"{key} must be a string.")
         build = BuildOptions(**{f.name: raw[f.name] for f in fields(BuildOptions) if f.name in raw})
         return cls(**local, build=build)
 
     def __post_init__(self):
         for name in ("listen_lan", "direct_build_enabled", "cache_enabled"):
             if type(getattr(self, name)) is not bool:
-                raise Problem(f"{name} muss aktiviert oder deaktiviert sein.")
+                raise Problem(f"{name} must be true or false.")
         integer("build_port", self.build_port, 1024, 65535)
         if self.build_port == INGRESS_PORT:
-            raise Problem(f"build_port {INGRESS_PORT} ist für die Weboberfläche reserviert.")
+            raise Problem(f"build_port {INGRESS_PORT} is reserved for the web interface.")
         integer("runner_start_timeout_minutes", self.runner_start_timeout_minutes, 1, 30)
         integer("poll_interval_seconds", self.poll_interval_seconds, 3, 30)
         if not isinstance(self.workflow_file, str) or not re.fullmatch(
                 r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}\.ya?ml", self.workflow_file):
-            raise Problem("workflow_file muss ein Dateiname mit .yml oder .yaml ohne Pfad sein.")
+            raise Problem("workflow_file must be a .yml or .yaml filename without a path.")
         if not isinstance(self.esphome_slug, str) or not re.fullmatch(r"[a-z0-9_]+", self.esphome_slug):
-            raise Problem("esphome_slug darf nur kleine Buchstaben, Ziffern und Unterstriche enthalten.")
+            raise Problem("esphome_slug can contain only lowercase letters, digits and underscores.")
 
     def public(self):
         """Explicit allowlist for the local status page, never serialize all settings."""

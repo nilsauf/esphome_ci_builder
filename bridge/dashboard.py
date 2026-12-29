@@ -26,15 +26,15 @@ def target(state, port=LOCAL):
     rows = [p for p in state.get("pairings", []) if p.get("enabled", True)
             and str(p.get("status", "approved")).lower() == "approved"]
     if len(rows) != 1:
-        raise Problem("Für den Direktbuild nur die gekoppelte Brücke als Buildserver aktivieren.")
+        raise Problem("For direct builds, enable only the paired bridge as a build server.")
     peer = rows[0]
     if (peer.get("receiver_hostname", peer.get("hostname")) != "127.0.0.1"
             or peer.get("receiver_port", peer.get("port")) != port):
-        raise Problem(f"Die aktive Kopplung muss auf 127.0.0.1 und Port {port} zeigen.")
+        raise Problem(f"The active pairing must use 127.0.0.1 on port {port}.")
     if (state.get("remote_builds_enabled") is not True
             or state.get("version_match_policy") != "exact_required"
             or state.get("include_local_in_pool", False)):
-        raise Problem("Für Direktbuilds Auto-Route und exact_required aktivieren, lokalen Pool deaktivieren.")
+        raise Problem("For direct builds, enable automatic routing, set exact_required and disable the local pool.")
     return peer
 
 
@@ -59,19 +59,19 @@ class Dashboard:
 
     async def resolve(self, client):
         if not re.fullmatch(r"[a-z0-9_]+", self.slug):
-            raise Problem("ESPHome-App-Kennung prüfen.")
+            raise Problem("Check the ESPHome app slug.")
         token = os.environ.get("SUPERVISOR_TOKEN")
         if not token:
-            raise Problem("Supervisor-API nicht verfügbar.")
+            raise Problem("Supervisor API unavailable.")
         async with client.get(f"http://supervisor/addons/{self.slug}/info",
                               headers={"Authorization": "Bearer " + token},
                               allow_redirects=False) as response:
             if response.status != 200:
-                raise Problem("ESPHome-App nicht gefunden. Kennung und Supervisor-Zugriff prüfen.")
+                raise Problem("ESPHome app not found. Check the app slug and Supervisor access.")
             data = (await response.json())["data"]
             port = data.get("ingress_port")
             if type(port) is not int or not 1 <= port <= 65535:
-                raise Problem("ESPHome-Ingress-Port fehlt. Läuft der Device Builder?")
+                raise Problem("ESPHome ingress port missing. Is Device Builder running?")
             return port
 
     @asynccontextmanager
@@ -84,13 +84,13 @@ class Dashboard:
                                              max_msg_size=16*1024*1024) as ws:
                     info = await asyncio.wait_for(ws.receive_json(), 7)
                     if info.get("requires_auth") is not False or info.get("ha_addon") is not True:
-                        raise Problem("Lokaler ESPHome-App-Endpunkt nicht bestätigt.")
+                        raise Problem("Could not verify the local ESPHome app endpoint.")
                     await ws.send_json({"command":"subscribe_events", "message_id":"s", "args":{}})
                     async with asyncio.timeout(8):
                         while True:
                             msg = await ws.receive_json()
                             if msg.get("error_code"):
-                                raise Problem("ESPHome-Status nicht verfügbar.")
+                                raise Problem("ESPHome status unavailable.")
                             if msg.get("event") == "initial_state":
                                 break
                     yield ws, msg["data"]
@@ -99,7 +99,7 @@ class Dashboard:
             raise
         except Exception as exc:
             self.port = None
-            raise Problem("Lokale ESPHome-API nicht erreichbar. App und Version prüfen.") from exc
+            raise Problem("Cannot reach the local ESPHome API. Check the app and version.") from exc
 
     async def devices(self):
         async with self._snapshot() as (_, state):
@@ -109,7 +109,7 @@ class Dashboard:
         async with self._snapshot() as (_, state):
             target(state, self.build_port)
             if name not in configurations(state):
-                raise Problem("Bitte eine gültige YAML-Datei aus der Geräteliste auswählen.")
+                raise Problem("Select a valid YAML file from the device list.")
 
     async def request_compile(self, name):
         """Return None only before sending. Any ambiguous submission is final."""
@@ -119,12 +119,12 @@ class Dashboard:
     async def _submit(self, ws, state, name):
         peer = target(state, self.build_port)
         if name not in configurations(state):
-            raise Problem("Gerät nicht mehr verfügbar.")
+            raise Problem("Device no longer available.")
         if not queue(state, peer) and not peer.get("connected"):
             return None
         if any(str(job.get("status")).lower() not in FINAL
                for job in state.get("firmware_jobs", []) if job.get("configuration") == name):
-            raise Problem("Dieses Gerät hat bereits einen aktiven Auftrag.")
+            raise Problem("This device already has an active job.")
         # Send once only. Never retry a submission with ambiguous outcome.
         try:
             await ws.send_json({"command":"firmware/compile", "message_id":"c",
@@ -136,9 +136,9 @@ class Dashboard:
                         continue
                     job = answer.get("result") or {}
                     if answer.get("error_code") or not job_id(job):
-                        raise Problem("Build nicht bestätigt. Auftrag im Device Builder prüfen.")
+                        raise Problem("Build not confirmed. Check the job in Device Builder.")
                     return job_id(job)
         except Problem:
             raise
         except Exception as exc:
-            raise Problem("Build nicht bestätigt. Auftrag im Device Builder prüfen.") from exc
+            raise Problem("Build not confirmed. Check the job in Device Builder.") from exc

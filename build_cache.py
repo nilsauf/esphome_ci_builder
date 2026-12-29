@@ -95,7 +95,7 @@ def seal(root, kind, key, context, dest):
                 finally:
                     proc.stdout.close()
                 if proc.wait():
-                    raise ValueError("Cache-Archiv unvollständig")
+                    raise ValueError("Incomplete cache archive")
             out.write(enc.finalize())
             out.seek(12)
             out.write(enc.tag)
@@ -108,7 +108,7 @@ def seal(root, kind, key, context, dest):
 def unseal(src, root, key, context):
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     if not stat.S_ISREG(src.lstat().st_mode):
-        raise ValueError("Unerwarteter Archivtyp")
+        raise ValueError("Unexpected archive type")
     with src.open("rb") as stream, tempfile.TemporaryFile(dir=root.parent) as tmp:
         dec = Cipher(algorithms.AES(key), modes.GCM(stream.read(12), stream.read(16))).decryptor()
         dec.authenticate_additional_data(context)
@@ -147,11 +147,11 @@ class Cache:
                     shutil.rmtree(self.root)
                     self.root.mkdir(mode=0o700)
                     hits.clear()
-                    print("Cache nicht lesbar. Starte mit leerem Cache.", flush=True)
+                    print("Cannot read the cache. Starting with an empty cache.", flush=True)
                     break
         for kind in self.groups:
             self.before[kind] = fingerprint(self.root, kind)
-        print("Wiederhergestellt: " + (", ".join(hits) or "kein Cache"), flush=True)
+        print("Restored: " + (", ".join(hits) or "no cache"), flush=True)
         return hits
 
     def save(self):
@@ -164,9 +164,9 @@ class Cache:
                     dest = self.archives / (kind + ".enc")
                     seal(self.root, kind, self.key, self.context(kind), dest)
                     updated.append(kind)
-                    print(f"{kind}: {dest.stat().st_size // 1048576} MiB verschlüsselt.", flush=True)
+                    print(f"{kind}: {dest.stat().st_size // 1048576} MiB encrypted.", flush=True)
             except Exception:
-                print(f"{kind}: Cache-Sicherung übersprungen.", flush=True)
+                print(f"{kind}: Skipped cache save.", flush=True)
         return updated
 
 
@@ -250,7 +250,7 @@ class Workspace:
         except (OSError, RuntimeError, subprocess.TimeoutExpired):
             if mode == "restore":
                 archive.unlink(missing_ok=True)
-            print(f"{kind}: GitHub-Cache {mode} übersprungen.", flush=True)
+            print(f"{kind}: Skipped GitHub cache {mode}.", flush=True)
 
     def _close(self, save):
         try:

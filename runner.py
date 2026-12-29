@@ -110,12 +110,12 @@ async def docker_compile(build, path, logs, subdir):
 async def compile_job(link, cache, meta, blob):
     config, source, data = t.project(meta["path"], meta["data"])
     if keys.file_id(config) != meta["file"]:
-        raise Problem("YAML-Zuordnung stimmt nicht.")
+        raise Problem("YAML identifier mismatch.")
     async with cache.for_build(meta) as build:
         builds = build.directory / t.ROOT.relative_to("/config")
         await run_blocking(t.extract, blob, builds / source)
         if not (builds / config).is_file():
-            raise Problem("Keine Konfiguration.")
+            raise Problem("Missing configuration.")
         logs = Logs(link, build.hits, build.options.log_interval_seconds)
         rc = await logs.compile(build, str(config), str(data))
         result = b"" if rc else await run_blocking(t.pack, builds / data, outputs=True)
@@ -170,7 +170,7 @@ def benchmark():
             start = time.monotonic()
             hits = cache.load()
             if stage == "warm" and set(hits) != {"tools", "objects"}:
-                raise StartupError("Toolchain- oder Compiler-Cache blieb leer. Pfade prüfen.")
+                raise StartupError("Toolchain or compiler cache is empty. Check the paths.")
             prepared = time.monotonic()
             build = build_cache.Build(folder, cache.root, hits)
             subprocess.run(compile_args("probe-" + stage, build, path), check=True)
@@ -178,14 +178,14 @@ def benchmark():
             restored = base / ("receiver-" + stage)
             t.extract(result, restored, outputs=True)
             if not any(restored.rglob("*.bin")):
-                raise StartupError("Keine ESP32-Firmware zurückerhalten.")
+                raise StartupError("No ESP32 firmware returned.")
             if not any("idedata" in str(file) for file in restored.rglob("*.json")):
-                raise StartupError("ESPHome idedata fehlen.")
+                raise StartupError("Missing ESPHome idedata.")
             end = time.monotonic()
             if stage == "cold":
                 cache.save()
             print(f"{stage}: Restore {prepared-start:.1f} s, Compile {end-prepared:.1f} s, "
-                  f"Sichern {time.monotonic()-end:.1f} s", flush=True)
+                  f"Save {time.monotonic()-end:.1f} s", flush=True)
             shutil.rmtree(root)
 
 
@@ -202,10 +202,10 @@ async def api_test(api, branch, run):
             while x.RESULT not in (files := await draft.assets()):
                 await asyncio.sleep(x.POLL)
             if await rx.read(files, x.RESULT) != probe:
-                raise StartupError("GitHub-Übertragung fehlerhaft.")
+                raise StartupError("GitHub transfer failed.")
     finally:
         await draft.remove()
-    print("Release-Entwurf, verschlüsselte Übertragung und Löschen geprüft.")
+    print("Verified draft release creation, encrypted transfer and deletion.")
 
 
 async def main():
@@ -216,7 +216,7 @@ async def main():
     if sys.argv[1:] == ["--api-test"]:
         return await api_test(api, os.environ["GITHUB_REF_NAME"], int(os.environ["GITHUB_RUN_ID"]))
     if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
-        raise StartupError("Bitte einen neuen Build über ESPHome starten.")
+        raise StartupError("Start a new build in ESPHome.")
     return await run_build(api, positive(int(os.environ["RELEASE_ID"])),
                            os.environ["BUILD_CHANNEL"], os.environ["BRIDGE_PUBLIC"],
                            positive(int(os.environ["GITHUB_RUN_ID"])),
@@ -231,5 +231,5 @@ if __name__ == "__main__":
         sys.exit(1)
     except Exception as exc:
         # Never echo HTTP bodies, signed URLs, project files or compiler output.
-        print(f"Fehler ({type(exc).__name__}). Workflow, Rechte und Brücke prüfen.", file=sys.stderr)
+        print(f"Error ({type(exc).__name__}). Check the workflow, permissions and bridge.", file=sys.stderr)
         sys.exit(1)

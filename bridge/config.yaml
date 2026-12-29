@@ -1,7 +1,7 @@
 name: ESPHome GitHub Bridge
 slug: esphome_gha_bridge
-version: "0.9.0"
-description: "ESPHome über GitHub Actions mit verschlüsseltem Build-Cache kompilieren."
+version: "0.10.0"
+description: "Compile ESPHome firmware with GitHub Actions and an encrypted build cache."
 arch:
   - aarch64
   - amd64

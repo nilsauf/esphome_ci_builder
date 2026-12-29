@@ -18,7 +18,8 @@ else:
 KEEP = 100
 PHASES = ("runner", "project", "prepare", "compile", "return")
 FINAL = ("success", "failed", "cancelled", "interrupted")
-CHECKING = "Wird geprüft …"
+CHECKING = "Checking…"
+CACHE_LABELS = {CHECKING, "Off", "Miss", "Compiler", "Toolchains", "Toolchains, Compiler", "Unknown"}
 
 
 @dataclass
@@ -36,11 +37,14 @@ class Entry:
     def finish(self, status):
         self.status = status
         if self.cache == CHECKING:
-            self.cache = "Unbekannt"
+            self.cache = "Unknown"
 
     def public(self):
         data = asdict(self)
         data["short"] = data.pop("digest")[:10]
+        # Older journals stored localized labels. Leave the original record intact.
+        if self.cache not in CACHE_LABELS:
+            data["cache"] = "Unknown"
         return data
 
     @classmethod
@@ -76,7 +80,7 @@ class BuildHistory:
         except FileNotFoundError:
             return
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
-            self.warning = "Der bisherige Build-Verlauf konnte nicht geladen werden."
+            self.warning = "Could not load the saved build history."
             return
         # A runner may have finished, but a restarted bridge cannot confirm delivery.
         running = [entry for entry in self._rows if entry.status == "running"]
@@ -96,7 +100,7 @@ class BuildHistory:
                 with suppress(FileNotFoundError):
                     os.unlink(out.name)
         except (OSError, ValueError):
-            self.warning = "Build-Verlauf konnte nicht gespeichert werden. Speicher prüfen."
+            self.warning = "Could not save the build history. Check available storage."
 
     def names(self, repo):
         return {row.digest: row.name for row in reversed(self._rows) if row.repo == repo}

@@ -60,7 +60,7 @@ def cache_secret():
             dst.write(secrets.token_hex(32))
     key = path.read_text().strip()
     if not re.fullmatch("[a-f0-9]{64}", key):
-        raise Problem("Cache-Schlüssel beschädigt. Cache deaktivieren oder zurücksetzen.")
+        raise Problem("The cache key is damaged. Disable or reset the cache.")
     return key
 
 
@@ -75,7 +75,7 @@ class Bridge:
         self.csrf = secrets.token_urlsafe(24)
         self.banner = self.notice = ""
         self.listen_lan = settings.listen_lan
-        self.receiver_state = "Empfänger startet …"
+        self.receiver_state = "Starting receiver…"
         self.receiver_task = None
 
     def status(self):
@@ -110,7 +110,7 @@ class Bridge:
         except Problem as exc:
             return web.json_response({"error": str(exc)}, status=502, headers=headers)
         except (OSError, ValueError):
-            return web.json_response({"error": "Lokalen Cache-Schlüssel und Speicher prüfen."},
+            return web.json_response({"error": "Check the local cache key and available storage."},
                                      status=500, headers=headers)
         return web.json_response({"deleted": count}, headers=headers)
 
@@ -119,7 +119,7 @@ class Bridge:
         try:
             while True:
                 paired = IDENTITY.exists()
-                self.receiver_state = "Empfänger startet …"
+                self.receiver_state = "Starting receiver…"
                 self.banner = ""
                 if RECEIVER.exists():
                     shutil.rmtree(RECEIVER)
@@ -132,12 +132,12 @@ class Bridge:
                 await self.receive_jobs(paired)
                 self.banner = ""
                 if not IDENTITY.exists():
-                    self.receiver_state = "Kopplungsfenster geschlossen. App neu starten."
+                    self.receiver_state = "The pairing window has closed. Restart the add-on."
                     return
-                self.receiver_state = "Empfänger getrennt. Neuer Versuch …"
+                self.receiver_state = "Receiver disconnected. Retrying…"
                 await asyncio.sleep(5)
         except Exception as exc:
-            self.receiver_state = f"Empfängerfehler ({type(exc).__name__}). Version und Port prüfen."
+            self.receiver_state = f"Receiver error ({type(exc).__name__}). Check the ESPHome version and port."
         finally:
             self.banner = ""
 
@@ -184,15 +184,15 @@ class Bridge:
                     _, writer = await asyncio.wait_for(
                         asyncio.open_connection("127.0.0.1", self.settings.build_port), 1)
                 except (OSError, TimeoutError):
-                    self.receiver_state = "Warte auf ESPHome-Port …"
+                    self.receiver_state = "Waiting for the ESPHome port…"
                 else:
                     writer.close()
                     await writer.wait_closed()
-                    self.receiver_state = ("Bereit für Installieren" if paired
-                                           else "Bitte in ESPHome koppeln")
-                if paired and self.receiver_state == "Bereit für Installieren":
-                    await proc.wait()
-                    return
+                    if paired:
+                        self.receiver_state = "Ready for installation"
+                        await proc.wait()
+                        return
+                    self.receiver_state = "Pair the receiver in ESPHome"
                 await asyncio.sleep(.5)
         finally:
             with suppress(ProcessLookupError):
@@ -215,7 +215,7 @@ class Bridge:
             try:
                 contents = await asyncio.to_thread(repo_template.download)
             except (OSError, ValueError):
-                raise web.HTTPServiceUnavailable(text="Vorlage fehlt. Add-on vollständig neu bauen.")
+                raise web.HTTPServiceUnavailable(text="Template missing. Rebuild the entire add-on.")
             headers["Content-Disposition"] = 'attachment; filename="esphome-build-repo.zip"'
             return web.Response(body=contents, content_type="application/zip", headers=headers)
         if request.method == "GET" and request.path == "/history":
@@ -242,7 +242,7 @@ class Bridge:
                 except Problem as ex:
                     self.notice = str(ex)
                 except Exception:
-                    self.notice = "GitHub derzeit nicht erreichbar"
+                    self.notice = "GitHub is currently unreachable."
             elif request.path == "/build" and not self.builds.busy:
                 payload = await request.json()
                 if self.builds.busy:
@@ -264,7 +264,7 @@ class Bridge:
                     IDENTITY.with_name("build-cache.key").unlink(missing_ok=True)
                     IDENTITY.with_name("cache-generations.json").unlink(missing_ok=True)
                     self.receiver_task = asyncio.create_task(self.receiver())
-                    self.notice = "Kopplung gelöscht. Auch in ESPHome entfernen."
+                    self.notice = "Pairing removed. Remove the server in ESPHome as well."
             else:
                 raise web.HTTPConflict()
         elif request.method != "GET" or request.path != "/status":
@@ -293,7 +293,7 @@ if __name__ == "__main__":
     try:
         bridge = Bridge(json.loads((DATA / "options.json").read_text()))
     except Problem as exc:
-        raise SystemExit(f"Ungültige Add-on-Konfiguration. {exc}") from None
+        raise SystemExit(f"Invalid add-on configuration. {exc}") from None
     app = web.Application(client_max_size=1024)
     app.router.add_route("*", "/{tail:.*}", bridge.handle)
     app.cleanup_ctx.append(bridge.lifetime)

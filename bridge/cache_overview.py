@@ -18,7 +18,7 @@ def summarize(rows, names):
         digest, group = parts[3], parts[6]
         size = row.get("size_in_bytes")
         if type(size) is not int or size < 0:
-            raise Problem("GitHub meldet eine ungültige Cache-Größe.")
+            raise Problem("GitHub returned an invalid cache size.")
         item = files.setdefault(digest, dict(name=names.get(digest), short=digest[:10],
                                              tools=0, objects=0, entries=0, last=""))
         item["entries"] += 1
@@ -84,7 +84,7 @@ class CacheOverview:
                     error = ""
                 except Exception as exc:
                     snapshot, targets, prefix = self._snapshot, {}, None
-                    error = str(exc) if isinstance(exc, Problem) else "GitHub-Cache derzeit nicht abrufbar."
+                    error = str(exc) if isinstance(exc, Problem) else "GitHub cache data is currently unavailable."
                 if generation == self.revision:
                     self._last = time.monotonic()
                     self._snapshot, self._error = snapshot, error

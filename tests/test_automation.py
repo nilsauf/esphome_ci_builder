@@ -103,7 +103,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
             ws.send_json.assert_not_called()
             state["firmware_jobs"] = []
             ws.receive_json.side_effect = TimeoutError()
-            with self.assertRaisesRegex(Problem, "nicht bestätigt"):
+            with self.assertRaisesRegex(Problem, "not confirmed"):
                 await dashboard.request_compile(NAME)
             ws.send_json.assert_awaited_once()
 

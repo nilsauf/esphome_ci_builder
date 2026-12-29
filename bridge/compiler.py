@@ -23,7 +23,7 @@ async def compile_remote(config, log=print):
     blob = await c.run_blocking(t.pack, t.ROOT / source, shared=source == data)
     reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
     try:
-        log("GitHub Actions · Fordere Build an …")
+        log("GitHub Actions · Requesting build…")
         # The local session enforces start and transfer limits after dequeue.
         # A queued job may outlive several builds. The socket closes on exit.
         await c.send(writer, {"command": "compile", "path": str(path)})
@@ -44,15 +44,15 @@ async def compile_remote(config, log=print):
                 log(str(msg["line"]))
                 continue
             if msg.get("event") != "result" or msg.get("rc") != 0:
-                log("GitHub Actions · Kompilierung fehlgeschlagen.")
+                log("GitHub Actions · Compilation failed.")
                 return 1
             result = await t.read_blob(reader, msg["size"])
             await c.run_blocking(t.FirmwareStore(t.ROOT / data).publish, result)
             await c.send(writer, {"event": "published"})
             # The bridge commits the history entry and releases the session before EOF.
             if await asyncio.wait_for(reader.read(1), 5):
-                raise c.Problem("Übernahme der Firmware nicht bestätigt.")
-            log("GitHub Actions · Firmware im lokalen Buildserver bereit.")
+                raise c.Problem("The receiver did not confirm firmware delivery.")
+            log("GitHub Actions · Firmware is ready on the local build server.")
             return 0
     finally:
         writer.close()
@@ -85,7 +85,7 @@ async def clean_remote(config, log=print):
 def mirror_clean(argv):
     command = ESPHomeCommand.parse(argv)
     if command is None or command.action not in ("clean", "clean-all"):
-        print("Cache unverändert. Kein eindeutiger ESPHome-Clean.")
+        print("Cache unchanged. Could not identify an ESPHome clean command.")
         return 1
     # Keep the native clean, including its venv, even if remote cleanup fails.
     local = subprocess.run(argv, check=False).returncode
@@ -97,7 +97,7 @@ def mirror_clean(argv):
             for path in paths:
                 t.project(str(path.relative_to(t.ROOT)))
         except ValueError:
-            print("Cache unverändert. Ungültiger Gerätepfad für Clean.")
+            print("Cache unchanged. Invalid device path for clean.")
             return 1
     failed = bool(local)
     for path in paths:
@@ -105,7 +105,7 @@ def mirror_clean(argv):
             rc = asyncio.run(clean_remote(path, lambda line: print(line, flush=True)))
             failed |= bool(rc)
         except Exception as exc:
-            print(f"GitHub-Cache konnte nicht bestätigt werden ({type(exc).__name__}).")
+            print(f"Could not confirm GitHub cache cleanup ({type(exc).__name__}).")
             failed = True
     return int(failed)
 
@@ -114,16 +114,16 @@ def main(args):
     if args[:1] == ["--mirror-clean"]:
         return mirror_clean(args[1:])
     if args == ["--version-mismatch"]:
-        print("ESPHome-Versionen von Device Builder, Brücke und Workflow angleichen.")
+        print("Use the same ESPHome version in Device Builder, the bridge and the workflow.")
         return 1
     if len(args) != 2 or args[0] != "--compile":
-        print("Diese Brücke unterstützt jeweils einen vollständigen Firmware-Build.")
+        print("The bridge supports one full firmware build at a time.")
         return 1
     try:
         return asyncio.run(compile_remote(Path(args[1]).absolute(), lambda line: print(line, flush=True)))
     except Exception as exc:
-        print(f"GitHub Actions · Keine Firmware übernommen ({type(exc).__name__}). "
-              "Add-on, Versionsgleichheit und Projektpfad prüfen.")
+        print(f"GitHub Actions · No firmware received ({type(exc).__name__}). "
+              "Check the add-on, ESPHome versions and project path.")
         return 1
 
 

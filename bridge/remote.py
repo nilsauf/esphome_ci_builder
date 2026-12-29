@@ -47,18 +47,18 @@ class Remote:
     async def branch(self):
         meta = await self.github("GET", "")
         if meta.get("private") is not True:
-            raise Problem("Bitte ein privates GitHub-Repository verwenden.")
+            raise Problem("Use a private GitHub repository.")
         if not meta.get("default_branch"):
-            raise Problem("GitHub meldet keinen Standardbranch.")
+            raise Problem("GitHub did not report a default branch.")
         return meta["default_branch"]
 
     async def check(self):
         await self.branch()
         workflow = await self.github("GET", self.workflow)
         if workflow.get("state") != "active":
-            return "Workflow deaktiviert"
+            return "Workflow disabled"
         await self.api.api("GET", "releases?per_page=1")
-        return "Privates Repo und aktiver Workflow gefunden. Schreibrechte beim Build prüfen."
+        return "Private repository and active workflow found. The first build will test write access."
 
     async def dispatch(self, branch, draft, public):
         inputs = {"release_id": str(draft.number), "channel": draft.name,
@@ -69,8 +69,8 @@ class Remote:
                                          {"ref": branch, "inputs": inputs})
         except APIError as exc:
             if exc.status == 422:
-                raise Problem("GitHub HTTP 422. Workflow-Datei und Version prüfen. "
-                              "Add-on und Build-Repo gemeinsam aktualisieren.") from exc
+                raise Problem("GitHub HTTP 422. Check the workflow file and version. "
+                              "Update the add-on and build repository together.") from exc
             raise
         return positive(response.get("workflow_run_id"))
 
@@ -85,7 +85,7 @@ class Remote:
             response = await self.github("GET", "caches?" + query)
             rows = response.get("actions_caches")
             if not isinstance(rows, list):
-                raise Problem("GitHub-Cacheliste fehlt.")
+                raise Problem("Missing GitHub cache list.")
             for row in rows:
                 if not isinstance(row, dict):
                     continue
@@ -98,7 +98,7 @@ class Remote:
                 break
             total = response.get("total_count")
             if type(total) is not int or total < 0:
-                raise Problem("GitHub meldet keine gültige Anzahl an Cache-Einträgen.")
+                raise Problem("GitHub returned an invalid cache entry count.")
             if page * 100 >= total:
                 break
             page += 1
@@ -106,7 +106,7 @@ class Remote:
 
     async def purge(self, prefix, *, branch=None):
         if not re.fullmatch(keys.INSTALL, prefix) and not re.fullmatch(keys.FILE, prefix):
-            raise Problem("Ungültige Cache-Auswahl.")
+            raise Problem("Invalid cache selection.")
         if branch is None:
             branch = await self.branch()
         ids = [row["id"] for row in await self.cache_entries(prefix, branch)]
@@ -122,7 +122,7 @@ class Remote:
             await draft.remove()
             self._record(draft).unlink(missing_ok=True)
         except Exception:
-            self.warning = "Verschlüsselter Release-Entwurf blieb bestehen. GitHub-Releases prüfen."
+            self.warning = "The encrypted draft release remains. Check GitHub Releases."
 
     async def cleanup(self):
         """Retry only known, still unpublished drafts in the same private repository."""
@@ -133,7 +133,7 @@ class Remote:
                 if meta["repo"] == self.repo:
                     await self._remove(Draft(self.api, meta["id"], record.stem))
             except Exception:
-                self.warning = "Verbliebene Build-Entwürfe in GitHub prüfen."
+                self.warning = "Check GitHub Releases for leftover build drafts."
 
     async def compile(self, meta, blob, progress, log):
         branch = await self.branch()
@@ -154,29 +154,29 @@ class Remote:
         try:
             await recorded(create())
             await recorded(start())
-            await progress("Warte auf GitHub Actions …", phase="runner", run=run)
+            await progress("Waiting for GitHub Actions…", phase="runner", run=run)
             async with asyncio.timeout(self.start_timeout):
                 link = await self._connect(draft, run, pair)
                 connected = True
-            await progress("Übertrage verschlüsseltes Projekt …", phase="project", ready=True)
+            await progress("Uploading encrypted project…", phase="project", ready=True)
             async with asyncio.timeout(self.build.transfer_seconds):
                 await link.put(x.PROJECT, x.encode(dict(meta, options=self.build.payload()), blob))
-                await progress("Runner bereitet den Build vor …", phase="prepare")
+                await progress("The runner is preparing the build…", phase="prepare")
                 result = await self._receive(link, run, progress, log)
                 received = True
                 return result
         except TimeoutError as exc:
             if run and not connected:
-                raise Problem("Wartezeit auf den Runner abgelaufen. GitHub-Warteschlange und "
-                              "runner_start_timeout_minutes prüfen.") from exc
-            raise Problem("Zeitlimit für Build und Übertragung erreicht. "
-                          "GitHub-Lauf und build_timeout_minutes prüfen.") from exc
+                raise Problem("Runner startup timed out. Check the GitHub queue and "
+                              "runner_start_timeout_minutes.") from exc
+            raise Problem("Build and transfer timed out. "
+                          "Check the GitHub run and build_timeout_minutes.") from exc
         finally:
             if run and not received:
                 try:
                     await self.github("POST", f"runs/{run}/cancel")
                 except Exception:
-                    self.warning = "Abbruch nicht bestätigt. GitHub-Lauf prüfen."
+                    self.warning = "Cancellation not confirmed. Check the GitHub run."
             if draft:
                 await self._remove(draft)
 
@@ -187,12 +187,12 @@ class Remote:
         while True:
             yield await draft.assets()
             if finished:
-                raise Problem("GitHub-Lauf ohne vollständiges Ergebnis beendet. Workflow prüfen.")
+                raise Problem("The GitHub run ended without a complete result. Check the workflow.")
             now = asyncio.get_running_loop().time()
             if now >= next_check:
                 status = await self.github("GET", f"runs/{run}")
                 if status.get("run_attempt", 1) != 1:
-                    raise Problem("Erneut gestarteter Workflow. Build in ESPHome neu anfordern.")
+                    raise Problem("The workflow was rerun. Start a new build in ESPHome.")
                 finished = status.get("status") == "completed"
                 next_check = now + STATUS_INTERVAL
             await asyncio.sleep(self.poll_interval)
@@ -204,7 +204,7 @@ class Remote:
                 info = json.loads(await draft.get(files[name], 2048, from_runner=True))
                 if (info.get("run") != run or info.get("protocol") != x.PROTOCOL
                         or info.get("image") != IMAGE or info.get("cache") is not self.cache_enabled):
-                    raise Problem("Lauf-ID, Protokoll, Cache oder ESPHome-Image passt nicht.")
+                    raise Problem("Run ID, protocol, cache setting or ESPHome image mismatch.")
                 return pair.connect(info["public"], draft, run, IMAGE, self.cache_enabled)
 
     async def _receive(self, link, run, progress, log):
@@ -225,18 +225,18 @@ class Remote:
                     missing = True
                     continue
                 if not started:
-                    await progress("GitHub kompiliert …", phase="compile", hits=header.get("hits"))
+                    await progress("Compiling on GitHub…", phase="compile", hits=header.get("hits"))
                     started = True
                 for line in raw.decode("utf-8", "replace").splitlines():
                     for offset in range(0, max(1, len(line)), 12000):
                         await log(line[offset:offset+12000])
             if x.RESULT in files:
-                await progress("Empfange Build-Ergebnis …", phase="return")
+                await progress("Receiving build result…", phase="return")
                 header, firmware = x.decode(await link.read(files, x.RESULT))
                 if missing or header.get("logs") != index or header.get("truncated"):
-                    await log("GitHub Actions · Ein Teil der Compiler-Ausgabe fehlt.")
+                    await log("GitHub Actions · Some compiler output is missing.")
                 if header.get("rc") != 0:
                     return None
                 if not firmware:
-                    raise Problem("GitHub lieferte keine Firmware.")
+                    raise Problem("GitHub returned no firmware.")
                 return firmware

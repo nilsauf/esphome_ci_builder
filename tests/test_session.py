@@ -245,7 +245,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["current"]["phase"], "compile")
         self.assertEqual(state["current"]["name"], "device.yaml")
         self.assertEqual(state["current"]["run"], 41)
-        self.assertEqual(state["current"]["cache"], "Leer · neuer Build")
+        self.assertEqual(state["current"]["cache"], "Miss")
         self.assertEqual(state["recent"], [])
         self.assertNotIn("private build output", json.dumps(state))
         self.proceed.set()
@@ -327,7 +327,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.request(logs=logs), 0)
         self.assertEqual(await self.wait_runner(), 0)
         self.assertNotIn("private build output", logs)
-        self.assertIn("Compiler-Ausgabe fehlt", str(logs))
+        self.assertIn("compiler output is missing", str(logs))
         self.assertFalse(self.releases)
 
     async def test_missing_log_does_not_block_subsequent_output(self):
@@ -341,7 +341,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.wait_runner(), 0)
         self.assertNotIn("private build output", logs)
         self.assertIn("last line", logs)
-        self.assertIn("Compiler-Ausgabe fehlt", str(logs))
+        self.assertIn("compiler output is missing", str(logs))
         self.assertFalse(self.releases)
 
     async def test_cleanup_retries_on_next_build(self):
@@ -375,7 +375,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cancelled, [41])
         item = self.bridge.history.completed()[0]
         self.assertEqual((item["status"], item["phase"], item["cache"]),
-                         ("cancelled", "runner", "Unbekannt"))
+                         ("cancelled", "runner", "Unknown"))
         self.assertFalse(self.calls)
         self.assertFalse(self.releases)
 
@@ -452,7 +452,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.bridge.remote.purge = AsyncMock(side_effect=app.Problem("not available"))
         logs = []
         self.assertEqual(await compiler.clean_remote(self.cfg, logs.append), 1)
-        self.assertIn("ungültig", logs[0])
+        self.assertIn("invalidated", logs[0])
         self.assertNotEqual(before, self.bridge.registry().select("abcd/device/device.yaml"))
         self.assertFalse(self.inputs)
 
@@ -499,7 +499,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.request(), 0)
         await self.wait_runner()
         self.assertFalse(self.transfers)
-        self.assertEqual(self.bridge.status()["cache"], "Aus")
+        self.assertEqual(self.bridge.status()["cache"], "Off")
 
     async def test_runner_exception_after_success(self):
         self.assertEqual(await self.request(), 0)

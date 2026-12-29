@@ -5,16 +5,16 @@ function put(id, value) {
   if (node.textContent!==String(value)) node.textContent=value;
 }
 const phases = ['runner', 'project', 'prepare', 'compile', 'return'];
-const results = {success:'Erfolgreich',failed:'Fehlgeschlagen',cancelled:'Abgebrochen',interrupted:'Unterbrochen'};
+const results = {success:'Successful',failed:'Failed',cancelled:'Canceled',interrupted:'Interrupted'};
 const panels = {home:'tabHome', history:'tabHistory', cacheView:'tabCache', settings:'tabSettings'};
 const duration = n => [Math.floor(n/60), n%60].map(t=>String(t).padStart(2,'0')).join(':');
 const elapsed = job => (job.status==='interrupted'?'≥ ':'')+duration(job.duration);
-const dateFormat = new Intl.DateTimeFormat('de-DE',{dateStyle:'short',timeStyle:'short'});
+const dateFormat = new Intl.DateTimeFormat('en-US',{dateStyle:'short',timeStyle:'short'});
 const dateTime = value => {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? '–' : dateFormat.format(d);
 };
-const number = (n,decimals=1) => n.toLocaleString('de-DE',{maximumFractionDigits:decimals});
+const number = (n,decimals=1) => n.toLocaleString('en-US',{maximumFractionDigits:decimals});
 const GB = 1024**3;
 function bytes(n) {
   if (!Number.isFinite(n)) return '–';
@@ -75,8 +75,8 @@ function jobRows(id, jobs) {
     return [label,make('span',results[j.status], 'badge '+j.status),elapsed(j),
             j.cache,make('time',dateTime(j.started*1000)),link];
   });
-  table(id,['Gerät','Status','Dauer','Cache','Gestartet','GitHub-Lauf'],rows,
-        id==='recent'?'Noch keine Builds abgeschlossen.':'Keine passenden Builds gefunden.');
+  table(id,['Device','Status','Duration','Cache','Started','GitHub run'],rows,
+        id==='recent'?'No completed builds yet.':'No matching builds found.');
 }
 
 let page='home',state=null,historyData=[],historyRevision=null,historyBusy=false;
@@ -136,7 +136,7 @@ async function loadHistory() {
     filterHistory();
     note('historyError','');
   } catch {
-    note('historyError','Verlauf konnte nicht geladen werden. Erneut aktualisieren.');
+    note('historyError','Could not load build history. Try refreshing.');
     historyRevision=state?.revision;
   } finally {historyBusy=el('reloadHistory').disabled=false;}
 }
@@ -154,9 +154,9 @@ function cacheControls() {
 }
 function clearAction(button,data,file=null) {
   const id=file?file.delete_id:data.delete_all_id;
-  const label=file?(file.name||'Unbekannte YAML')+' · '+file.short:'Alle YAMLs dieser Brücke';
+  const label=file?(file.name||'Unknown YAML file')+' · '+file.short:'All YAML files on this bridge';
   button.disabled=true;
-  button.setAttribute('aria-label','Cache löschen – '+label);
+  button.setAttribute('aria-label','Clear cache – '+label);
   if (!id||data.error||!data.files.length) return;
   clearButtons.push(button);
   button.onclick=()=>{
@@ -164,10 +164,10 @@ function clearAction(button,data,file=null) {
     const count=file?file.entries:data.files.reduce((n,f)=>n+f.entries,0);
     const size=file?file.tools+file.objects:data.total;
     clearRequest={scope:file?'yaml':'all',delete_id:id};
-    put('clearTitle',file?'Cache dieser YAML löschen?':'Gesamten Cache dieser Brücke löschen?');
+    put('clearTitle',file?'Clear the cache for this YAML file?':'Clear the entire cache for this bridge?');
     put('clearSelection',file?label:label+' ('+data.files.length+')');
-    put('clearInfo',state.repo+' · '+data.branch+' · '+count+(count===1?' Eintrag':' Einträge')+' · '+bytes(size));
-    put('confirmClear',file?'Cache löschen':'Gesamten Cache löschen');
+    put('clearInfo',state.repo+' · '+data.branch+' · '+count+(count===1?' entry':' entries')+' · '+bytes(size));
+    put('confirmClear',file?'Clear cache':'Clear entire cache');
     el('clearDialog').showModal();
   };
 }
@@ -181,7 +181,7 @@ el('confirmClear').onclick=async()=>{
   clearing=true;
   cacheControls();
   el('cacheFeedback').className='notice';
-  note('cacheFeedback','Cache wird auf GitHub gelöscht …');
+  note('cacheFeedback','Clearing the cache on GitHub…');
   el('cacheFeedback').scrollIntoView?.({block:'nearest'});
   try {
     const res=await fetch('./cache/clear',{method:'POST',cache:'no-store',
@@ -189,14 +189,14 @@ el('confirmClear').onclick=async()=>{
     const result=await res.json();
     if (!res.ok||!Number.isInteger(result.deleted)) {
       el('cacheFeedback').className='alert';
-      note('cacheFeedback',result.error||'Löschung nicht bestätigt. Bitte Cache prüfen.');
+      note('cacheFeedback',result.error||'Deletion not confirmed. Check the cache.');
     } else {
       const count=result.deleted;
-      note('cacheFeedback','Cache geleert. '+count+(count===1?' Eintrag':' Einträge')+' auf GitHub gelöscht.');
+      note('cacheFeedback','Cache cleared. '+count+(count===1?' entry':' entries')+' deleted on GitHub.');
     }
   } catch {
     el('cacheFeedback').className='alert';
-    note('cacheFeedback','Löschung nicht bestätigt. Bitte Verbindung und Cache prüfen.');
+    note('cacheFeedback','Deletion not confirmed. Check your connection and cache.');
   } finally {
     clearing=false;
     await loadCache(true);
@@ -207,15 +207,15 @@ function drawCache(data) {
   clearButtons=[];
   el('clearAll').disabled=true;
   el('clearAll').onclick=null;
-  note('cacheError',data.error && data.error+(data.files?' Letzter bekannter Stand.':''));
+  note('cacheError',data.error && data.error+(data.files?' Showing the last known values.':''));
   if (!data.files) {
-    const message=state.repo?'Keine Cache-Daten':'Repository einrichten';
+    const message=state.repo?'No cache data':'Set up a repository';
     put('storage',message);
     el('cacheRows').replaceChildren(make('p',message,'empty'));
     for (const id of ['ratio','tools','objects','totalTools','totalObjects','totalCache','asOf']) put(id,'–');
     put('ratioLabel','');
     put('filesCount','');
-    put('cacheScope','Verschlüsselte GitHub-Caches dieser Brücke.');
+    put('cacheScope','Encrypted GitHub caches for this bridge.');
     el('freeLine').hidden=el('otherLine').hidden=true;
     el('ring').style.background='var(--empty)';
     el('ring').setAttribute('aria-label',message);
@@ -239,24 +239,24 @@ function drawCache(data) {
   el('freeLine').hidden=!canShowFree;
   el('otherLine').hidden=other===0;
   el('ring').style.background=stops.length>1?'conic-gradient('+stops.join(',')+')':(stops[0]||'var(--empty)').split(' ')[0];
-  const percent=canShowFree?number(used*100/(limit*GB),0)+' %':'';
+  const percent=canShowFree?number(used*100/(limit*GB),0)+'%':'';
   put('ratio',percent||String(files.length));
-  put('ratioLabel',canShowFree?'belegt':'YAMLs');
-  const storage=canShowFree?bytes(used)+' von '+number(limit)+' GB':bytes(total)+' in der Brücke';
+  put('ratioLabel',canShowFree?'used':(files.length===1?'file':'files'));
+  const storage=canShowFree?bytes(used)+' of '+number(limit)+' GB':bytes(total)+' on this bridge';
   put('storage',storage);
   el('ring').setAttribute('aria-label',storage);
   put('totalTools',bytes(tools));put('totalObjects',bytes(objects));put('totalCache',bytes(total));
   put('asOf',dateTime(data.checked*1000));
-  put('cacheScope','Standardbranch '+data.branch+' · '+(state.settings.cache_enabled?'Cache aktiv':'Cache deaktiviert'));
-  put('filesCount',files.length+' YAML'+(files.length===1?'':'s'));
+  put('cacheScope','Default branch '+data.branch+' · '+(state.settings.cache_enabled?'Cache enabled':'Cache disabled'));
+  put('filesCount',files.length+' YAML file'+(files.length===1?'':'s'));
   clearAction(el('clearAll'),data);
-  table('cacheRows',['Gerät','Toolchains','Objekte','Gesamt','Einträge','Letzter Zugriff','Aktion'],files.map(f=>{
-    const file=make('span',f.name||'Unbekannte YAML');
+  table('cacheRows',['Device','Toolchains','Objects','Total','Entries','Last accessed','Action'],files.map(f=>{
+    const file=make('span',f.name||'Unknown YAML file');
     file.append(make('small',f.short));
-    const button=make('button','Löschen','danger');
+    const button=make('button','Delete','danger');
     clearAction(button,data,f);
     return [file,bytes(f.tools),bytes(f.objects),bytes(f.tools+f.objects),String(f.entries),dateTime(f.last),button];
-  }),'Für diese Brücke liegen auf GitHub keine Cache-Einträge vor.');
+  }),'No GitHub cache entries for this bridge.');
 }
 async function loadCache(force=false) {
   if (!state||cacheBusy||clearing||el('clearDialog').open||(!force&&Date.now()<nextCache)) return;
@@ -274,7 +274,7 @@ async function loadCache(force=false) {
     if (data.files) lastCache=data;
     drawCache({...lastCache,...data});
   } catch {
-    if (session===state.csrf) drawCache({...lastCache,error:'Cache-Abfrage fehlgeschlagen.'});
+    if (session===state.csrf) drawCache({...lastCache,error:'Could not load the cache.'});
   } finally {
     nextCache=session===state.csrf?Date.now()+60000:0;
     cacheBusy=false;
@@ -287,9 +287,9 @@ el('reloadHome').onclick=()=>{update();loadCache(true);};
 function showBuild(s) {
   const j=s.current, last=s.recent[0];
   const shown=j||(!s.active&&last?last:null);
-  put('jobTitle',shown?.name||(s.active?'Start angefordert':'Buildserver'));
+  put('jobTitle',shown?.name||(s.active?'Build requested':'Build server'));
   put('receiver',s.receiver);
-  put('status',j||s.active||!last?s.message:'Letzter Build · '+results[last.status]);
+  put('status',j||s.active||!last?s.message:'Last build · '+results[last.status]);
   setLink('run',runUrl(shown));
   put('cache',shown?.cache||s.cache);
   put('time',s.ready?Math.floor(s.countdown/60)+' min '+String(s.countdown%60).padStart(2,'0')+' s':'–');
@@ -299,7 +299,7 @@ function showBuild(s) {
   const i=shown?phases.indexOf(shown.phase):-1;
   const complete=shown?.status==='success';
   const count=complete?phases.length:Math.max(i,0);
-  put('stageCount',shown?'Phase '+(i+1)+' von '+phases.length:'');
+  put('stageCount',shown?'Phase '+(i+1)+' of '+phases.length:'');
   el('fill').style.width=100*count/phases.length+'%';
   el('progress').setAttribute('aria-valuenow',String(count));
   Array.from(el('phases').children).forEach((li,k)=>{
@@ -311,18 +311,18 @@ function showBuild(s) {
 function showSettings(s) {
   const cfg = s.settings;
   const port = cfg.build_port;
-  el('endpoint').textContent = s.lan ? 'HA-IP oder 127.0.0.1 · Port '+port : '127.0.0.1:'+port;
+  el('endpoint').textContent = s.lan ? 'Home Assistant IP or 127.0.0.1 · Port '+port : '127.0.0.1:'+port;
   el('workflow').textContent = cfg.workflow_file;
   el('startLimit').textContent = cfg.runner_start_timeout_minutes+' min';
   el('buildLimit').textContent = cfg.build_timeout_minutes+' min';
-  el('processes').textContent = cfg.compile_process_limit || 'Automatisch';
-  const sizes = cfg.ccache_size_mb+' MB je ccache';
-  const modes = {all:'Toolchains und Objekte · '+sizes, tools:'Nur Toolchains', objects:'Nur Objekte · '+sizes};
-  el('mode').textContent = cfg.cache_enabled ? modes[cfg.cache_mode] : 'Aus';
-  el('logInterval').textContent = 'Alle '+cfg.log_interval_seconds+' s';
-  el('pollInterval').textContent = 'Alle '+cfg.poll_interval_seconds+' s';
+  el('processes').textContent = cfg.compile_process_limit || 'Automatic';
+  const sizes = cfg.ccache_size_mb+' MB per ccache directory';
+  const modes = {all:'Toolchains and objects · '+sizes, tools:'Toolchains only', objects:'Objects only · '+sizes};
+  el('mode').textContent = cfg.cache_enabled ? modes[cfg.cache_mode] : 'Off';
+  el('logInterval').textContent = 'Every '+cfg.log_interval_seconds+' s';
+  el('pollInterval').textContent = 'Every '+cfg.poll_interval_seconds+' s';
   el('slug').textContent = cfg.esphome_slug;
-  el('directMode').textContent = cfg.direct_build_enabled ? 'Aktiv' : 'Aus';
+  el('directMode').textContent = cfg.direct_build_enabled ? 'Enabled' : 'Off';
 }
 function render(s) {
   const first=!state,restarted=first||state.csrf!==s.csrf||state.repo!==s.repo;
@@ -339,11 +339,11 @@ function render(s) {
   }
   showSettings(s);
   showBuild(s);
-  put('repoName',s.repo||'Nicht eingerichtet');put('serverState',s.receiver);
-  put('port',s.settings.build_port);put('lan',s.lan?'Ja':'Nein');put('pairing',s.paired?'Gespeichert':'Offen');
-  put('paired',s.paired?'Gekoppelt':'Nicht gekoppelt');
+  put('repoName',s.repo||'Not configured');put('serverState',s.receiver);
+  put('port',s.settings.build_port);put('lan',s.lan?'Yes':'No');put('pairing',s.paired?'Saved':'Pending');
+  put('paired',s.paired?'Paired':'Not paired');
   el('paired').className='badge'+(s.paired?' success':'');
-  put('repo',s.repo?s.repo+' ↗':'Bitte konfigurieren');
+  put('repo',s.repo?s.repo+' ↗':'Configure repository');
   if (s.repo) el('repo').href='https://github.com/'+s.repo;
   else el('repo').removeAttribute('href');
   setLink('workflowLink',s.repo&&'https://github.com/'+s.repo+'/actions/workflows/'+encodeURIComponent(s.settings.workflow_file));
@@ -375,14 +375,14 @@ function render(s) {
 async function devices() {
   el('build').disabled=el('refresh').disabled=true;
   const select=el('device');
-  select.replaceChildren(new Option('Geräte laden …',''));
+  select.replaceChildren(new Option('Loading devices…',''));
   try {
     const data=await read('devices');
     const names=data.devices||[];
-    select.replaceChildren(new Option(names.length?'Gerät auswählen':'Keine Geräte gefunden',''));
+    select.replaceChildren(new Option(names.length?'Select a device':'No devices found',''));
     for (const name of names) select.add(new Option(name,name));
-    put('hint',data.error||'Startet eine Kompilierung im lokalen Device Builder ohne Flashen.');
-  } catch {put('hint','Geräteliste nicht erreichbar.');}
+    put('hint',data.error||'Device Builder requests a GitHub build without flashing the device.');
+  } catch {put('hint','Could not load the device list.');}
   finally {el('refresh').disabled=false;}
 }
 el('newBuild').onclick=()=>{el('direct').showModal();devices();};
@@ -391,8 +391,8 @@ el('refresh').onclick=devices;
 el('device').onchange=()=>{el('build').disabled=!el('device').value;};
 el('check').onclick=()=>update('check');
 el('build').onclick=()=>{if(el('device').value) update('build');};
-el('stop').onclick=()=>{if(confirm('Build und alle bereits eingegangenen Aufträge abbrechen?')) update('stop');};
-el('reset').onclick=()=>{if(confirm('Kopplung und lokalen Cache-Schlüssel löschen? Entferne den Server anschließend auch in ESPHome.')) update('reset');};
+el('stop').onclick=()=>{if(confirm('Cancel this build and all jobs already received?')) update('stop');};
+el('reset').onclick=()=>{if(confirm('Remove the pairing and local cache key? Then remove this server in ESPHome as well.')) update('reset');};
 
 async function update(cmd='status') {
   // A slow status poll must neither swallow a click nor overwrite its result.
@@ -414,8 +414,8 @@ async function update(cmd='status') {
     note('error','');
   } catch {
     if (id!==requestId) return;
-    if (cmd==='build') put('hint','Start nicht bestätigt. Bitte im Device Builder prüfen.');
-    else note('error','Aktion oder Statusabfrage fehlgeschlagen. Verbindung zum Add-on prüfen.');
+    if (cmd==='build') put('hint','Start not confirmed. Check Device Builder.');
+    else note('error','Request failed. Check your connection to the add-on.');
     put('banner','');
     el('box').hidden=true;
   } finally {if (id===requestId) pending='';}

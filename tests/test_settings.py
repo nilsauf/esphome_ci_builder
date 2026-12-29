@@ -37,12 +37,15 @@ class Options(unittest.TestCase):
         self.assertEqual(settings.build.transfer_seconds, 1800)
         self.assertEqual(Settings.parse({"github_token":None, "repository":None}), Settings())
 
-    def test_language_files_and_numeric_limits(self):
-        for language in ("de", "en"):
-            labels = yaml.safe_load((ROOT / f"bridge/translations/{language}.yaml").read_text())
-            self.assertEqual(labels["configuration"].keys(), CONFIG["schema"].keys())
-            for entry in labels["configuration"].values():
-                self.assertTrue(entry["name"] and entry["description"])
+    def test_english_configuration_labels(self):
+        translations = ROOT / "bridge/translations"
+        self.assertEqual({p.name for p in translations.glob("*.yaml")}, {"en.yaml"})
+        labels = yaml.safe_load((translations / "en.yaml").read_text())["configuration"]
+        self.assertEqual(labels.keys(), CONFIG["schema"].keys())
+        for entry in labels.values():
+            self.assertTrue(entry["name"] and entry["description"])
+
+    def test_numeric_limits(self):
         for key, schema in CONFIG["schema"].items():
             if schema.startswith("match("):
                 self.assertRegex(CONFIG["options"][key], schema[6:-1])
@@ -120,7 +123,7 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         bridge = app.Bridge({})
         bridge.remote.github = AsyncMock(side_effect=APIError(422))
         draft = SimpleNamespace(number=8, name="esp-build-"+"1"*32)
-        with self.assertRaisesRegex(Problem, "gemeinsam aktualisieren"):
+        with self.assertRaisesRegex(Problem, "build repository together"):
             await bridge.remote.dispatch("main", draft, "a"*64)
         bridge.remote.github.assert_awaited_once()
 
