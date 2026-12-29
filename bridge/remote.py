@@ -19,8 +19,8 @@ IMAGE = "ghcr.io/esphome/esphome:2026.12.2"
 STATUS_INTERVAL = 20
 
 
-async def recorded(operation):
-    """Let an in-flight POST record its ID before cancellation can clean up."""
+async def finish_on_cancel(operation):
+    """Wait for the GitHub operation to finish before propagating cancellation."""
     task = asyncio.create_task(operation)
     try:
         return await asyncio.shield(task)
@@ -151,9 +151,18 @@ class Remote:
             nonlocal run
             run = await self.dispatch(branch, draft, pair.public)
 
+        async def cleanup_build():
+            if run and not received:
+                try:
+                    await self.github("POST", f"runs/{run}/cancel")
+                except Exception:
+                    self.warning = "Cancellation not confirmed. Check the GitHub run."
+            if draft:
+                await self._remove(draft)
+
         try:
-            await recorded(create())
-            await recorded(start())
+            await finish_on_cancel(create())
+            await finish_on_cancel(start())
             await progress("Waiting for GitHub Actions…", phase="runner", run=run)
             async with asyncio.timeout(self.start_timeout):
                 link = await self._connect(draft, run, pair)
@@ -172,13 +181,8 @@ class Remote:
             raise Problem("Build and transfer timed out. "
                           "Check the GitHub run and build_timeout_minutes.") from exc
         finally:
-            if run and not received:
-                try:
-                    await self.github("POST", f"runs/{run}/cancel")
-                except Exception:
-                    self.warning = "Cancellation not confirmed. Check the GitHub run."
-            if draft:
-                await self._remove(draft)
+            # A failed progress write can start cleanup just before the session detects EOF.
+            await finish_on_cancel(cleanup_build())
 
     async def _poll(self, draft, run):
         """List only this job's assets. Allow one last poll after completion."""

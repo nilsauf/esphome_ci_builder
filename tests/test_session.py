@@ -422,6 +422,28 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.warm, [False, False])
             await self.wait_runner()
 
+    async def test_disconnect_during_progress_finishes_remote_cleanup(self):
+        self.no_runner = True
+        reader = asyncio.StreamReader()
+        reader.feed_data(b'{"command":"compile","path":"abcd/device/device.yaml"}\n'
+                         b'{"path":"abcd/device/device.yaml","data":"abcd/.esphome","size":1}\nx')
+
+        def write(frame):
+            if json.loads(frame)["event"] == "log":
+                # The failed write starts cleanup before the session handles EOF.
+                reader.feed_eof()
+                raise ConnectionResetError
+
+        writer = MagicMock()
+        writer.write.side_effect = write
+        writer.drain = AsyncMock()
+        async with asyncio.timeout(5):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.bridge.builds.submit(reader, writer)
+        self.assertEqual(self.cancelled, [41])
+        self.assertFalse(self.releases)
+        self.assertFalse(list(self.root.glob("*.pending")))
+
     async def test_clean_rotates_only_one_yaml_and_never_starts_runner(self):
         other = self.cfg.with_name("second.yaml")
         other.write_text(self.cfg.read_text())
