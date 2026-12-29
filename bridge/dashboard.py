@@ -59,7 +59,7 @@ class Dashboard:
 
     async def resolve(self, client):
         if not re.fullmatch(r"[a-z0-9_]+", self.slug):
-            raise Problem("Check the ESPHome app slug.")
+            raise Problem("Check the ESPHome Device Builder slug.")
         token = os.environ.get("SUPERVISOR_TOKEN")
         if not token:
             raise Problem("Supervisor API unavailable.")
@@ -67,7 +67,7 @@ class Dashboard:
                               headers={"Authorization": "Bearer " + token},
                               allow_redirects=False) as response:
             if response.status != 200:
-                raise Problem("ESPHome app not found. Check the app slug and Supervisor access.")
+                raise Problem("ESPHome Device Builder not found. Check esphome_slug and Supervisor access.")
             data = (await response.json())["data"]
             port = data.get("ingress_port")
             if type(port) is not int or not 1 <= port <= 65535:
@@ -84,7 +84,7 @@ class Dashboard:
                                              max_msg_size=16*1024*1024) as ws:
                     info = await asyncio.wait_for(ws.receive_json(), 7)
                     if info.get("requires_auth") is not False or info.get("ha_addon") is not True:
-                        raise Problem("Could not verify the local ESPHome app endpoint.")
+                        raise Problem("Could not verify the local ESPHome Device Builder endpoint.")
                     await ws.send_json({"command":"subscribe_events", "message_id":"s", "args":{}})
                     async with asyncio.timeout(8):
                         while True:

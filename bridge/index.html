@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESPHome · GitHub Bridge</title>
+<title>ESPHome CI Builder</title>
 <link rel="stylesheet" href="./ui.css">
 <script defer src="./ui.js"></script>
 </head>
@@ -22,7 +22,7 @@
 </defs>
 </svg>
 <header><div class="wrap bar">
-<div class="brand"><span class="logo"><svg><use href="#chip"/></svg></span>ESPHome<span>GitHub Bridge</span></div>
+<div class="brand"><span class="logo"><svg><use href="#chip"/></svg></span>ESPHome <span>CI Builder</span></div>
 <nav role="tablist" aria-label="Dashboard">
 <button type="button" role="tab" id="tabHome" aria-controls="home" aria-selected="true"><svg><use href="#grid"/></svg>Overview</button>
 <button type="button" role="tab" id="tabHistory" aria-controls="history" aria-selected="false" tabindex="-1"><svg><use href="#past"/></svg>History</button>
@@ -110,7 +110,7 @@
 <details id="setup">
 <summary>
 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6M9 11h4"/></svg>
-<span>Set up your build repository<small>GitHub template and five-step setup guide</small></span>
+<span>Set up your build repository<small>GitHub Actions template and five-step setup guide</small></span>
 </summary>
 <ol class="steps">
 <li><h3>Download the template</h3>
@@ -137,7 +137,7 @@
 <pre id="gitCommands">git init -b main
 git add .github .gitignore AGENTS.md README.md runner.py build_cache.py bridge examples tests
 git status --short</pre>
-<pre id="publishCommands">git commit -m "Set up the ESPHome build server"
+<pre id="publishCommands">git commit -m "Set up ESPHome CI Builder"
 gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </details>
 <p class="notice">Upload only the template. Keep device files, <code>secrets.yaml</code> and credentials out of Git.</p>
@@ -176,7 +176,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <dt>GitHub cache</dt><dd id="mode">–</dd>
 <dt>Log uploads</dt><dd id="logInterval">–</dd>
 <dt>GitHub polling</dt><dd id="pollInterval">–</dd>
-<dt>ESPHome app</dt><dd id="slug">–</dd>
+<dt>Device Builder slug</dt><dd id="slug">–</dd>
 <dt>Direct builds in the add-on</dt><dd id="directMode">–</dd>
 </dl>
 <small>The bridge allows five extra minutes for transfers.</small>
@@ -210,7 +210,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
 <div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome GitHub Bridge · 0.10.1 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
+<footer>ESPHome CI Builder · 0.10.1 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

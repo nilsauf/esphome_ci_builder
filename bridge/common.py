@@ -8,6 +8,7 @@ import stat
 from pathlib import Path
 
 LOCAL = 16055
+LOG_PREFIX = "ESPHome CI Builder · "
 MAX_LINE = 128 * 1024
 NAMES = (".device-builder-peer-link-key.bin", ".device-builder.json", ".receiver_peers.json")
 

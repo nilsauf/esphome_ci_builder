@@ -1,4 +1,6 @@
-# Working on ESPHome GitHub Bridge
+# Working on ESPHome CI Builder
+
+Use `esphome_ci_builder` for the project name and **ESPHome CI Builder** for the display name. GitHub Actions is the current CI provider.
 
 ## Language
 

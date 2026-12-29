@@ -7,12 +7,12 @@ from urllib.parse import urlencode
 
 if __package__:
     from . import cache_keys as keys, exchange as x
-    from .common import Problem
+    from .common import LOG_PREFIX, Problem
     from .github_api import APIError, Draft, GitHub, positive
 else:
     import cache_keys as keys
     import exchange as x
-    from common import Problem
+    from common import LOG_PREFIX, Problem
     from github_api import APIError, Draft, GitHub, positive
 
 IMAGE = "ghcr.io/esphome/esphome:2026.12.2"
@@ -234,7 +234,7 @@ class Remote:
                 await progress("Receiving build result…", phase="return")
                 header, firmware = x.decode(await link.read(files, x.RESULT))
                 if missing or header.get("logs") != index or header.get("truncated"):
-                    await log("GitHub Actions · Some compiler output is missing.")
+                    await log(LOG_PREFIX + "Some compiler output is missing.")
                 if header.get("rc") != 0:
                     return None
                 if not firmware:

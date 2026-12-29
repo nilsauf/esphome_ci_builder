@@ -1,6 +1,6 @@
 # Test build only. Do not flash this firmware to a device.
 esphome:
-  name: gha-probe
+  name: ci-probe
 esp32:
   board: esp32dev
   framework:

@@ -256,6 +256,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.bridge.status()["current"])
         self.assertEqual(self.bridge.status()["recent"][0]["status"], "success")
         self.assertEqual(app.Bridge({}).history.completed(), history.completed())
+        self.assertTrue(logs[0].startswith("ESPHome CI Builder · "))
         self.assertEqual(logs.count("private build output"), 1)
         self.assertIn("last line", logs)
         self.assertEqual(self.redirects, 1)

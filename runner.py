@@ -162,7 +162,7 @@ def benchmark():
             root = base / stage
             folder = root / "config"
             folder.mkdir(parents=True)
-            path = "testpeer/gha-probe/probe.yaml"
+            path = "testpeer/ci-probe/probe.yaml"
             builds = folder / t.ROOT.relative_to("/config")
             (builds / path).parent.mkdir(parents=True)
             shutil.copyfile("examples/probe.yaml", builds / path)

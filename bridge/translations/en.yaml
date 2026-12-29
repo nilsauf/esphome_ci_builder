@@ -18,7 +18,7 @@ configuration:
     name: Device list and direct builds in this app
     description: "Compile without flashing through the local Device Builder paired with 127.0.0.1. Install in ESPHome also works when this option is off."
   esphome_slug:
-    name: ESPHome app slug
+    name: ESPHome Device Builder slug
     description: "Used for the device list and direct builds. The stable Device Builder uses 5c53de3b_esphome."
   runner_start_timeout_minutes:
     name: Runner startup timeout in minutes

@@ -23,7 +23,7 @@ async def compile_remote(config, log=print):
     blob = await c.run_blocking(t.pack, t.ROOT / source, shared=source == data)
     reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
     try:
-        log("GitHub Actions · Requesting build…")
+        log(c.LOG_PREFIX + "Requesting build…")
         # The local session enforces start and transfer limits after dequeue.
         # A queued job may outlive several builds. The socket closes on exit.
         await c.send(writer, {"command": "compile", "path": str(path)})
@@ -44,7 +44,7 @@ async def compile_remote(config, log=print):
                 log(str(msg["line"]))
                 continue
             if msg.get("event") != "result" or msg.get("rc") != 0:
-                log("GitHub Actions · Compilation failed.")
+                log(c.LOG_PREFIX + "Compilation failed.")
                 return 1
             result = await t.read_blob(reader, msg["size"])
             await c.run_blocking(t.FirmwareStore(t.ROOT / data).publish, result)
@@ -52,7 +52,7 @@ async def compile_remote(config, log=print):
             # The bridge commits the history entry and releases the session before EOF.
             if await asyncio.wait_for(reader.read(1), 5):
                 raise c.Problem("The receiver did not confirm firmware delivery.")
-            log("GitHub Actions · Firmware is ready on the local build server.")
+            log(c.LOG_PREFIX + "Firmware is ready on the local build server.")
             return 0
     finally:
         writer.close()
@@ -122,7 +122,7 @@ def main(args):
     try:
         return asyncio.run(compile_remote(Path(args[1]).absolute(), lambda line: print(line, flush=True)))
     except Exception as exc:
-        print(f"GitHub Actions · No firmware received ({type(exc).__name__}). "
+        print(f"{c.LOG_PREFIX}No firmware received ({type(exc).__name__}). "
               "Check the add-on, ESPHome versions and project path.")
         return 1
 

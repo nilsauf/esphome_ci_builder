@@ -22,6 +22,18 @@ CONFIG = yaml.safe_load((ROOT / "bridge/config.yaml").read_text())
 
 
 class Options(unittest.TestCase):
+    def test_addon_identity(self):
+        name, slug, version = CONFIG["name"], CONFIG["slug"], CONFIG["version"]
+        self.assertEqual(slug, "esphome_ci_builder")
+        self.assertEqual(name, "ESPHome CI Builder")
+        home = (ROOT / "bridge/index.html").read_text()
+        self.assertIn(f"<title>{name}</title>", home)
+        self.assertIn(f"<footer>{name} · {version}", home)
+        for path in ("README.md", "bridge/DOCS.md"):
+            guide = (ROOT / path).read_text()
+            self.assertEqual(guide.splitlines()[0], f"# {name} {version}")
+            self.assertIn(f"`{slug}/`", guide)
+
     def test_form_defaults_and_old_installation(self):
         defaults = asdict(Settings.parse({}))
         defaults.update(defaults.pop("build"))

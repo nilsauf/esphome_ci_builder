@@ -161,9 +161,9 @@ class BuildSession:
                                ", ".join(label for key, label in (("tools", "Toolchains"),
                                                                   ("objects", "Compiler"))
                                          if key in hits) or "Miss")
-                await log("GitHub Actions · Cache · " + self._cache)
+                await log(c.LOG_PREFIX + "Cache · " + self._cache)
             self.history.advance(state.get("phase"), self._run_id, self._cache)
-            await log("GitHub Actions · " + message)
+            await log(c.LOG_PREFIX + message)
 
         work = asyncio.create_task(self._remote.compile(meta, blob, progress, log))
         disconnected = asyncio.create_task(reader.read(1))
