@@ -39,8 +39,6 @@ jobs:
     runs-on: ubuntu-24.04
     # The bridge adds 20 minutes for setup and cache upload. Bound manual inputs too.
     timeout-minutes: ${{ inputs.job_timeout_minutes >= 25 && inputs.job_timeout_minutes <= 80 && inputs.job_timeout_minutes || 45 }}
-    env:
-      ESP_IMAGE: ghcr.io/esphome/esphome:2026.12.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +50,16 @@ jobs:
             /build_cache.py
             /examples/probe.yaml
           sparse-checkout-cone-mode: false
+      - name: Read the pinned ESPHome image from the add-on
+        id: image
+        shell: bash
+        run: |
+          read -r instruction image < bridge/Dockerfile
+          if [[ $instruction != FROM || ! $image =~ ^ghcr\.io/esphome/esphome:[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]; then
+            echo "::error::Expected a pinned ESPHome image on the first line of bridge/Dockerfile."
+            exit 1
+          fi
+          echo "ESP_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Prepare the image, ccache and cache version
         shell: bash
         run: |

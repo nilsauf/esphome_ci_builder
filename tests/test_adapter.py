@@ -69,8 +69,9 @@ class Adapter(unittest.TestCase):
             self.assertEqual((old/"firmware.bin").read_bytes(),b"test")
 
     def test_image_consistent(self):
-        self.assertIn("FROM " + remote.IMAGE,Path("bridge/Dockerfile").read_text())
-        self.assertIn("ESP_IMAGE: " + remote.IMAGE,Path(".github/workflows/esphome-remote.yml").read_text())
+        self.assertEqual(Path("bridge/Dockerfile").read_text().splitlines()[0], "FROM " + remote.IMAGE)
+        for guide in ("README.md", "bridge/DOCS.md"):
+            self.assertIn(f"`{remote.IMAGE}`", Path(guide).read_text())
         self.assertTrue(app.Bridge({}).listen_lan)
         self.assertFalse(app.Bridge({"listen_lan":False}).listen_lan)
         self.assertEqual(t.ROOT,app.RECEIVER/".esphome/.remote_builds")

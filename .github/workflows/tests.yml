@@ -4,13 +4,14 @@ name: Tests
   push:
     branches:
       - "**"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   tests:
-    if: github.event.deleted == false
+    if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -42,3 +43,9 @@ jobs:
 
       - name: Test the cache action
         run: node tests/cache_action.cjs
+
+      - name: Build the add-on and test the ESPHome receiver
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          docker build --pull --tag esp-bridge:test bridge
+          docker run --rm --network none --entrypoint python3 esp-bridge:test /app/smoke.py

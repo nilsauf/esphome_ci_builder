@@ -18,6 +18,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 | --- | --- |
 | `.github/workflows/esphome-remote.yml` | Remote builds and the manual self-test |
 | `.github/workflows/tests.yml` | Automated Python and JavaScript tests on every branch push |
+| `.github/workflows/update-esphome.yml` and `.github/scripts/update_esphome.py` | Daily checks and pull requests for stable ESPHome releases |
 | `.github/actions/remote/` | Local action with `action.yml`, `main.cjs`, and `cache.cjs` |
 | `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
 | `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
@@ -28,7 +29,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 
 Use a dedicated private repository. Only grant write access to people you trust with your device secrets. Review the files before publishing. Keep device configurations, `secrets.yaml`, Home Assistant data, and tokens out of Git.
 
-**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that both workflows and the local action are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
+**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that all three workflows, the update script, and the local action are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
 
 **Git and GitHub CLI.** Open a terminal in the extracted folder. Allow GitHub CLI to configure Git access when you sign in.
 
@@ -79,7 +80,16 @@ In Home Assistant, open the add-on's **Configuration** tab. Enter your repositor
 4. Copy `examples/probe.yaml` into the top level of Device Builder. Choose **Install → Manual download** and check the compiler output in ESPHome. **Do not flash the probe.**
 5. Wait for the GitHub workflow to finish saving its cache. Request a second manual download of the same YAML file. Check **Build cache** on **Overview** for the restored groups and compare both runs in GitHub Actions.
 
-Device Builder, the add-on, and the workflow must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.2`. If you change versions, update `bridge/Dockerfile`, `IMAGE` in `bridge/remote.py`, and `ESP_IMAGE` in the workflow together. Rebuild the add-on and repeat the tests.
+## Update ESPHome
+
+Device Builder, the add-on, and the remote build must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.2`. The remote workflow reads the image from `bridge/Dockerfile`. The add-on checks it against `IMAGE` in `bridge/remote.py`.
+
+1. In the repository, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. The updater uses the built-in `GITHUB_TOKEN`. It never approves or merges a pull request.
+2. **Update ESPHome** checks for a newer stable release daily at 05:23 UTC. To check now, select **Actions → Update ESPHome → Run workflow** on the default branch. The workflow opens or refreshes one pull request from `automation/update-esphome` with both image references, both guides, and the refreshed template.
+3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait until the matching Device Builder version is available before merging.
+4. After merging, copy the updated `bridge/` files to Home Assistant, rebuild the add-on, and update Device Builder to match. Repeat the workflow self-test and manual download checks above.
+
+To manage updates yourself, disable **Update ESPHome** in Actions. From the repository root, run `python3 -B .github/scripts/update_esphome.py YYYY.M.P` with the desired stable version, then run `python3 -B bridge/repo_template.py` and review the changes.
 
 ## Running builds
 

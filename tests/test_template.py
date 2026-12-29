@@ -79,6 +79,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href=".'+URL+'"',home)
         self.assertIn('<html lang="en">', home)
         for word in ["AGENTS.md", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
+                     ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
                      ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
                      "Contents → Read and write","release_id",
@@ -91,6 +92,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
             with ZipFile(BytesIO(payload)) as archive:
                 archive.extractall(repo)
             for name in [".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
+                         ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
                          ".github/actions/remote/action.yml",
                          ".github/actions/remote/main.cjs",".github/actions/remote/cache.cjs",
                          "AGENTS.md", "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:

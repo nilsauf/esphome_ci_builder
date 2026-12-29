@@ -10,6 +10,8 @@ ASSETS = "repo-assets.zip"
 PROJECT = (
     ".github/workflows/esphome-remote.yml",
     ".github/workflows/tests.yml",
+    ".github/workflows/update-esphome.yml",
+    ".github/scripts/update_esphome.py",
     ".github/actions/remote/action.yml",
     ".github/actions/remote/main.cjs",
     ".github/actions/remote/cache.cjs",
@@ -18,6 +20,7 @@ PROJECT = (
     "tests/cache_action.cjs", "tests/cache_keys.json", "tests/ui.cjs", "tests/test_adapter.py",
     "tests/test_automation.py", "tests/test_bridge.py", "tests/test_cache.py", "tests/test_monitor.py",
     "tests/test_settings.py", "tests/test_session.py", "tests/test_yaml_cache.py", "tests/test_template.py",
+    "tests/test_update_esphome.py",
 )
 # These files come directly from the installed add-on image. Avoid directory
 # scans and never read /data, /config, the environment or request parameters.
