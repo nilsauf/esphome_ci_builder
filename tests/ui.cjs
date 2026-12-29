@@ -56,10 +56,12 @@ const s = {repo:'user/esp',csrf:'sample',active:false,ready:false,paired:false,
 const job={name:'probe.yaml',repo:s.repo,run:100,short:'abcd112233',started:1760000000,
            status:'running',cache:'Toolchains, Compiler',phase:'compile',duration:93};
 const MB=1024**2;
-let cache={tools:256*MB,objects:128*MB,total:384*MB,repo_bytes:512*MB,limit_gb:1,
+let cache={tools:256*MB,objects:128*MB,total:384*MB,repo_bytes:512*MB,limit_gb:1,delete_all_id:'all-files',
            checked:1760000000,branch:'main',files:[{tools:256*MB,objects:128*MB,
-           name:job.name,short:job.short,entries:3,last:'2026-03-10T12:00:00Z'}]};
+           name:job.name,short:job.short,entries:3,delete_id:'one-file',last:'2026-03-10T12:00:00Z'}]};
 const paths=[];
+const deletions=[];
+const rowDelete=()=>els.cacheRows.children[0].children[1].children[0].children[6].children[0];
 let poll;
 const reply=data=>({ok:true,json:async()=>JSON.parse(JSON.stringify(data))});
 async function fetch(url,opt) {
@@ -70,6 +72,13 @@ async function fetch(url,opt) {
   if (url==='./cache'||url==='./cache?refresh=1') return reply(cache);
   assert.equal(opt.method,'POST');
   assert.equal(opt.headers['X-Bridge-CSRF'],s.csrf);
+  if (url==='./cache/clear') {
+    assert.equal(opt.headers['Content-Type'],'application/json');
+    deletions.push(JSON.parse(opt.body));
+    if (deletions.length===1) return {ok:false,json:async()=>({error:'Auswahl veraltet'})};
+    cache={...cache,tools:0,objects:0,total:0,files:[],delete_all_id:undefined};
+    return reply({deleted:3});
+  }
   if (url==='./build') {
     assert.equal(JSON.parse(opt.body).configuration,job.name);
     Object.assign(s,{active:true,current:job,ready:true,countdown:1800,banner:'',message:'GitHub kompiliert …'});
@@ -132,6 +141,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.phases.children[3].attrs['aria-current'],'step');
   assert.equal(els.progress.attrs['aria-valuenow'],'3');
   assert.equal(els.fill.style.width,'60%');
+  assert.ok(els.clearAll.disabled&&rowDelete().disabled);
   assert.match(els.stageCount.textContent,/4 von 5/);
   assert.equal(els.newBuild.hidden,true);
   els.stop.onclick();
@@ -174,10 +184,46 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(paths.at(-1),'./cache?refresh=1');
   assert.equal(els.freeLine.hidden,true);
   assert.equal(els.ratioLabel.textContent,'YAMLs');
+  const fresh=cache;
   cache={error:'Ausfall'};
   await els.reloadCache.onclick();
   assert.match(els.cacheError.textContent,/Ausfall.*Letzter/);
   assert.equal(els.totalCache.textContent,'384 MB');
+  assert.ok(els.clearAll.disabled&&rowDelete().disabled);
+  cache=fresh;
+  await els.reloadCache.onclick();
+  assert.ok(!els.clearAll.disabled&&!rowDelete().disabled);
+  rowDelete().onclick();
+  assert.ok(els.clearDialog.open);
+  assert.match(els.clearSelection.textContent,/probe.yaml.*abcd112233/);
+  assert.match(els.clearInfo.textContent,/user\/esp.*main.*3 Einträge.*384 MB/);
+  els.cancelClear.onclick();
+  assert.ok(!els.clearDialog.open);
+  assert.equal(deletions.length,0);
+  els.clearAll.onclick();
+  s.busy=true;
+  await poll();
+  assert.ok(!els.clearDialog.open&&els.clearAll.disabled&&rowDelete().disabled);
+  s.busy=false;
+  await poll();
+  rowDelete().onclick();
+  await els.confirmClear.onclick();
+  assert.deepEqual(deletions,[{scope:'yaml',delete_id:'one-file'}]);
+  assert.match(els.cacheFeedback.textContent,/veraltet/);
+  assert.equal(els.cacheFeedback.className,'alert');
+  els.clearAll.onclick();
+  assert.match(els.clearSelection.textContent,/Alle YAMLs dieser Brücke/);
+  const submitted=els.confirmClear.onclick();
+  assert.equal(els.clearAll.disabled,true);
+  await els.confirmClear.onclick();
+  await submitted;
+  assert.equal(deletions.length,2);
+  assert.deepEqual(deletions[1],{scope:'all',delete_id:'all-files'});
+  assert.deepEqual(paths.slice(-2),['./cache/clear','./cache?refresh=1']);
+  assert.match(els.cacheFeedback.textContent,/3 Einträge.*gelöscht/);
+  assert.equal(els.totalCache.textContent,'0 B');
+  assert.equal(els.clearAll.disabled,true);
+  assert.match(els.cacheRows.textContent,/keine Cache-Einträge/);
 
   s.lan=false;
   Object.assign(s.settings,{build_port:16543,workflow_file:'custom.yaml',
@@ -224,5 +270,5 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.newBuild.hidden,true);
   assert.equal(els.mode.textContent,'Aus');
   assert.equal(paths.at(-1),'./status');
-  console.log('Dashboard tabs, phase markers, history, cache, settings and setup guide OK');
+  console.log('Dashboard tabs, phase markers, history, cache deletion, settings and setup guide OK');
 })().catch(err=>{console.error(err); process.exitCode=1;});

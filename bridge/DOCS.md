@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.8.0
+# ESPHome GitHub Bridge 0.9.0
 
 Das Add-on nimmt Builds von ESPHome entgegen und startet GitHub Actions bei Bedarf. Der GitHub-Runner verarbeitet das Konfigurationspaket mit den für die Firmware benötigten Geheimnissen.
 
@@ -14,6 +14,14 @@ Das Add-on nimmt Builds von ESPHome entgegen und startet GitHub Actions bei Beda
 Der Balken zählt abgeschlossene Phasen. Die Markierungen stehen für Runner-Start, Projektübertragung, Vorbereitung mit Cache-Abruf, Kompilierung und Rückgabe. Der aktuelle Schritt ist hervorgehoben. Die Kompilierung kann deutlich länger dauern als die anderen Schritte. Die Uhr zeigt die bisherige Laufzeit. Der Countdown darunter bezieht sich auf das Übertragungslimit. Die Compiler-Ausgabe bleibt in ESPHome.
 
 Die Ansicht fragt den lokalen Status alle zwei Sekunden ab. Kurze Phasen können zwischen zwei Abfragen liegen. Die Cache-Daten werden bei geöffneter Übersicht oder Cache-Ansicht etwa jede Minute aktualisiert. **Aktualisieren** fordert frühestens nach zehn Sekunden neue Daten von GitHub an. Nach erfolgreichem Build oder Clean fragt die Brücke beim nächsten Abruf erneut an. GitHub kann die Cache-Sicherung erst später anzeigen. Bei einem Fehler bleiben verfügbare Messwerte mit Zeitstempel und Warnung sichtbar.
+
+**Cache im Dashboard löschen**
+
+1. Öffne **Cache** und wähle in der Zeile einer YAML **Löschen**. Bei gleichnamigen Dateien hilft die kurze Kennung aus dem Verlauf. **Gesamten Cache löschen** betrifft alle YAMLs dieser Brücke auf dem angezeigten Standardbranch. Die als **Sonstige** ausgewiesenen GitHub-Caches bleiben erhalten.
+2. Prüfe im Dialog die Auswahl, das Repository, den Branch, die Anzahl der Einträge und die Speichergröße. Bestätige die Löschung oder wähle **Abbrechen**. Während eines Builds, einer Bereinigung oder bei fehlenden aktuellen Daten ist die Aktion gesperrt. Bei einer veralteten Auswahl wähle **Aktualisieren** und prüfe sie erneut.
+3. Das Add-on setzt die Cache-Kennung zurück und löscht alle gespeicherten Versionen der betroffenen Toolchains und Compiler-Objekte, auch bei deaktiviertem Cache. Die Ansicht aktualisiert sich automatisch. GitHub kann die Belegung verzögert melden. Bei einer unvollständigen Löschung bleibt der alte Cache gesperrt. Prüfe die Actions-Schreibrechte und wiederhole die Löschung.
+
+Die Aktion startet keinen Runner. YAML-Dateien, lokale Build-Dateien, Firmware, Kopplung und Verlauf bleiben erhalten. Für die zusätzliche lokale Bereinigung verwende **Clean Build Files** in ESPHome. Der nächste Build einer bereinigten YAML kann länger dauern.
 
 **Verlauf und Datenschutz**
 
@@ -112,6 +120,10 @@ Das Add-on erstellt pro Build einen unveröffentlichten Release-Entwurf. Es taus
 - **Kopplung löschen** entfernt auch den lokalen Cache-Hauptschlüssel.
 - Bei einer Warnung zur Löschung prüfe **Releases** und **Actions**. Die App versucht vor dem nächsten Build erneut, ihre bekannten Entwürfe zu entfernen. Starte fehlgeschlagene Läufe über ESPHome neu.
 
+## Update von 0.8.0
+
+Ersetze nach Abschluss laufender Builds den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` und baue das Add-on neu. Behalte die Add-on-Daten. Kopplung, Verlauf, Einstellungen und vorhandene Caches bleiben erhalten. Der Workflow und der Runner aus 0.8.0 sind kompatibel. Der vorhandene Token benötigt wie beim ESPHome-Clean **Actions → Read and write**.
+
 ## Update von 0.7.0
 
 Beende laufende Builds und sichere die Add-on-Daten. Ersetze den lokalen Ordner `bridge/` vollständig einschließlich `repo-assets.zip` und baue das Add-on neu. Aktualisiere auch das private Build-Repo mit der passenden Vorlage. Der neue Runner meldet den Beginn der Kompilierung sofort nach der Cache-Vorbereitung. Der bisherige Runner meldet ihn erst mit dem ersten regulären Log-Block.
@@ -120,7 +132,7 @@ Einstellungen, Kopplung und Cache-Schlüssel bleiben verwendbar. Der Verlauf beg
 
 ## Update von 0.6.0
 
-Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.8.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
+Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.9.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
 
 Die fünf bisherigen Einstellungen, die Kopplung und die vorhandenen YAML-Caches bleiben verwendbar. Neue Optionen übernehmen ihre Standardwerte. Prüfe nach dem Neustart **Aktive Einstellungen** und teste die Probe über **Installieren → Manuell herunterladen**.
 

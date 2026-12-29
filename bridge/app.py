@@ -19,7 +19,7 @@ if __package__:
     from .remote import Remote
     from .history import BuildHistory
     from .cache_overview import CacheOverview
-    from .session import BuildSession
+    from .session import BuildSession, Conflict
     from .settings import Settings, INGRESS_PORT
 else:
     import common as c
@@ -31,7 +31,7 @@ else:
     from remote import Remote
     from history import BuildHistory
     from cache_overview import CacheOverview
-    from session import BuildSession
+    from session import BuildSession, Conflict
     from settings import Settings, INGRESS_PORT
 
 RECEIVER = Path("/config/esp-bridge")
@@ -93,6 +93,26 @@ class Bridge:
     def existing_registry(self):
         # Viewing cache usage must not create or replace a local key.
         return self.registry() if IDENTITY.with_name("build-cache.key").exists() else None
+
+    async def clear_cache(self, request, headers):
+        try:
+            body = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest() from None
+        if (not isinstance(body, dict) or set(body) != {"scope", "delete_id"}
+                or body["scope"] not in ("yaml", "all")
+                or not isinstance(body["delete_id"], str) or not body["delete_id"]):
+            raise web.HTTPBadRequest()
+        try:
+            count = await self.builds.clear_cache(body["scope"], body["delete_id"])
+        except Conflict as exc:
+            return web.json_response({"error": str(exc)}, status=409, headers=headers)
+        except Problem as exc:
+            return web.json_response({"error": str(exc)}, status=502, headers=headers)
+        except (OSError, ValueError):
+            return web.json_response({"error": "Lokalen Cache-Schlüssel und Speicher prüfen."},
+                                     status=500, headers=headers)
+        return web.json_response({"deleted": count}, headers=headers)
 
     async def receiver(self):
         # The base image declares /config as a volume. Only touch our own tree.
@@ -214,6 +234,8 @@ class Bridge:
         if request.method == "POST":
             if request.headers.get("X-Bridge-CSRF") != self.csrf:
                 raise web.HTTPForbidden()
+            if request.path == "/cache/clear":
+                return await self.clear_cache(request, headers)
             if request.path == "/check" and not self.builds.active:
                 try:
                     self.notice = await self.remote.check()
@@ -233,15 +255,16 @@ class Bridge:
             elif request.path == "/stop" and self.builds.active:
                 self.builds.stop()
             elif request.path == "/reset" and not self.builds.busy:
-                if self.receiver_task:
-                    self.receiver_task.cancel()
-                    await asyncio.gather(self.receiver_task, return_exceptions=True)
-                IDENTITY.unlink(missing_ok=True)
-                self.overview.reset()
-                IDENTITY.with_name("build-cache.key").unlink(missing_ok=True)
-                IDENTITY.with_name("cache-generations.json").unlink(missing_ok=True)
-                self.receiver_task = asyncio.create_task(self.receiver())
-                self.notice = "Kopplung gelöscht. Auch in ESPHome entfernen."
+                async with self.builds.maintenance():
+                    if self.receiver_task:
+                        self.receiver_task.cancel()
+                        await asyncio.gather(self.receiver_task, return_exceptions=True)
+                    IDENTITY.unlink(missing_ok=True)
+                    self.overview.reset()
+                    IDENTITY.with_name("build-cache.key").unlink(missing_ok=True)
+                    IDENTITY.with_name("cache-generations.json").unlink(missing_ok=True)
+                    self.receiver_task = asyncio.create_task(self.receiver())
+                    self.notice = "Kopplung gelöscht. Auch in ESPHome entfernen."
             else:
                 raise web.HTTPConflict()
         elif request.method != "GET" or request.path != "/status":

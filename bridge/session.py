@@ -1,6 +1,6 @@
 """Serialize local compiler calls. Every build owns its own GitHub run."""
 import asyncio
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 import time
 
 if __package__:
@@ -13,6 +13,10 @@ else:
     import cache_keys as keys
     from common import Problem
     from history import CHECKING
+
+
+class Conflict(Problem):
+    """The dashboard must refresh before the user can retry."""
 
 
 class BuildSession:
@@ -38,9 +42,19 @@ class BuildSession:
     def busy(self):
         return self.active or self._serial.locked()
 
+    @asynccontextmanager
+    async def maintenance(self):
+        # A dashboard action must never wait behind an active build and then
+        # silently delete the cache that build just created.
+        if self.busy:
+            raise Conflict("Ein Auftrag läuft. Bitte nach Abschluss erneut versuchen.")
+        async with self._serial:
+            yield
+
     def status(self):
         return dict(current=self.history.current(), recent=self.history.completed(4),
                     revision=self.history.revision, history_warning=self.history.warning,
+                    busy=self.busy, cache_revision=self.overview.revision,
                     active=self.active, ready=bool(self._end), message=self._message,
                     run=self._run_id, countdown=max(0, int(self._end - time.monotonic())),
                     links=len(self._jobs), cache=self._cache, result=self._result,
@@ -180,16 +194,31 @@ class BuildSession:
                 work.cancel()
             await asyncio.gather(work, disconnected, return_exceptions=True)
 
-    async def _clean(self, path, writer):
-        prefix = self._registry().rotate(path)
+    async def clear_cache(self, scope, delete_id):
+        async with self.maintenance():
+            selection = self.overview.selection(scope, delete_id)
+            if selection is None:
+                raise Conflict("Cache-Auswahl veraltet. Bitte aktualisieren und erneut auswählen.")
+            registry, digest, branch = selection
+            if await self._remote.branch() != branch:
+                self.overview.invalidate()
+                raise Conflict("Standardbranch geändert. Bitte die Cache-Übersicht aktualisieren.")
+            return await self._purge(registry, digest, branch)
+
+    async def _purge(self, registry, digest, branch=None):
+        prefix = registry.rotate_digest(digest)
         self._cache = "Zurückgesetzt"
         try:
-            count = await self._remote.purge(prefix)
+            return await self._remote.purge(prefix, branch=branch)
         except Exception as exc:
-            self._result = ("Cache ungültig. Löschen bei GitHub fehlgeschlagen. "
-                            "Actions-Schreibrecht prüfen und Clean wiederholen.")
-            raise Problem(self._result) from exc
-        self.overview.invalidate()
+            raise Problem("Alter Cache ungültig. Löschen bei GitHub nicht vollständig bestätigt. "
+                          "Actions-Schreibrecht prüfen und Löschung wiederholen.") from exc
+        finally:
+            # A failed purge can still have deleted a subset of the entries.
+            self.overview.invalidate()
+
+    async def _clean(self, path, writer):
+        count = await self._purge(self._registry(), None if path is None else keys.file_id(path))
         self._result = f"Cache geleert. {count} GitHub-Cache-Einträge gelöscht."
         await c.send(writer, {"event": "log", "line": self._result})
         await c.send(writer, {"event": "result", "rc": 0})

@@ -143,7 +143,70 @@ async function loadHistory() {
 el('search').oninput=el('filter').onchange=filterHistory;
 el('reloadHistory').onclick=loadHistory;
 
+let clearButtons=[],clearRequest=null,clearing=false;
+function cacheControls() {
+  const busy=state.active||state.busy;
+  el('cacheLock').hidden=!busy||clearing;
+  el('reloadCache').disabled=cacheBusy||clearing||!state.repo;
+  el('clearAll').disabled=true;
+  for (const button of clearButtons) button.disabled=!!(busy||cacheBusy||clearing);
+  if (busy&&el('clearDialog').open) el('clearDialog').close();
+}
+function clearAction(button,data,file=null) {
+  const id=file?file.delete_id:data.delete_all_id;
+  const label=file?(file.name||'Unbekannte YAML')+' · '+file.short:'Alle YAMLs dieser Brücke';
+  button.disabled=true;
+  button.setAttribute('aria-label','Cache löschen – '+label);
+  if (!id||data.error||!data.files.length) return;
+  clearButtons.push(button);
+  button.onclick=()=>{
+    if (button.disabled||!clearButtons.includes(button)) return;
+    const count=file?file.entries:data.files.reduce((n,f)=>n+f.entries,0);
+    const size=file?file.tools+file.objects:data.total;
+    clearRequest={scope:file?'yaml':'all',delete_id:id};
+    put('clearTitle',file?'Cache dieser YAML löschen?':'Gesamten Cache dieser Brücke löschen?');
+    put('clearSelection',file?label:label+' ('+data.files.length+')');
+    put('clearInfo',state.repo+' · '+data.branch+' · '+count+(count===1?' Eintrag':' Einträge')+' · '+bytes(size));
+    put('confirmClear',file?'Cache löschen':'Gesamten Cache löschen');
+    el('clearDialog').showModal();
+  };
+}
+el('cancelClear').onclick=()=>el('clearDialog').close();
+el('clearDialog').onclose=()=>{clearRequest=null;};
+el('confirmClear').onclick=async()=>{
+  if (!clearRequest||!el('clearDialog').open||state.active||state.busy||clearing) return;
+  const request=clearRequest;
+  clearRequest=null;
+  el('clearDialog').close();
+  clearing=true;
+  cacheControls();
+  el('cacheFeedback').className='notice';
+  note('cacheFeedback','Cache wird auf GitHub gelöscht …');
+  el('cacheFeedback').scrollIntoView?.({block:'nearest'});
+  try {
+    const res=await fetch('./cache/clear',{method:'POST',cache:'no-store',
+      headers:{'X-Bridge-CSRF':state.csrf,'Content-Type':'application/json'},body:JSON.stringify(request)});
+    const result=await res.json();
+    if (!res.ok||!Number.isInteger(result.deleted)) {
+      el('cacheFeedback').className='alert';
+      note('cacheFeedback',result.error||'Löschung nicht bestätigt. Bitte Cache prüfen.');
+    } else {
+      const count=result.deleted;
+      note('cacheFeedback','Cache geleert. '+count+(count===1?' Eintrag':' Einträge')+' auf GitHub gelöscht.');
+    }
+  } catch {
+    el('cacheFeedback').className='alert';
+    note('cacheFeedback','Löschung nicht bestätigt. Bitte Verbindung und Cache prüfen.');
+  } finally {
+    clearing=false;
+    await loadCache(true);
+  }
+};
+
 function drawCache(data) {
+  clearButtons=[];
+  el('clearAll').disabled=true;
+  el('clearAll').onclick=null;
   note('cacheError',data.error && data.error+(data.files?' Letzter bekannter Stand.':''));
   if (!data.files) {
     const message=state.repo?'Keine Cache-Daten':'Repository einrichten';
@@ -186,31 +249,36 @@ function drawCache(data) {
   put('asOf',dateTime(data.checked*1000));
   put('cacheScope','Standardbranch '+data.branch+' · '+(state.settings.cache_enabled?'Cache aktiv':'Cache deaktiviert'));
   put('filesCount',files.length+' YAML'+(files.length===1?'':'s'));
-  table('cacheRows',['Gerät','Toolchains','Objekte','Gesamt','Einträge','Letzter Zugriff'],files.map(f=>{
+  clearAction(el('clearAll'),data);
+  table('cacheRows',['Gerät','Toolchains','Objekte','Gesamt','Einträge','Letzter Zugriff','Aktion'],files.map(f=>{
     const file=make('span',f.name||'Unbekannte YAML');
     file.append(make('small',f.short));
-    return [file,bytes(f.tools),bytes(f.objects),bytes(f.tools+f.objects),String(f.entries),dateTime(f.last)];
+    const button=make('button','Löschen','danger');
+    clearAction(button,data,f);
+    return [file,bytes(f.tools),bytes(f.objects),bytes(f.tools+f.objects),String(f.entries),dateTime(f.last),button];
   }),'Für diese Brücke liegen auf GitHub keine Cache-Einträge vor.');
 }
 async function loadCache(force=false) {
-  if (!state||cacheBusy||(!force&&Date.now()<nextCache)) return;
+  if (!state||cacheBusy||clearing||el('clearDialog').open||(!force&&Date.now()<nextCache)) return;
   if (!state.repo) {
     drawCache({});
     nextCache=Infinity;
     return;
   }
-  const repo=state.repo;
-  cacheBusy=el('reloadCache').disabled=true;
+  const session=state.csrf;
+  cacheBusy=true;
+  cacheControls();
   try {
     const data=await read('cache'+(force?'?refresh=1':''));
-    if (repo!==state.repo) return;
+    if (session!==state.csrf) return;
     if (data.files) lastCache=data;
     drawCache({...lastCache,...data});
   } catch {
-    if (repo===state.repo) drawCache({...lastCache,error:'Cache-Abfrage fehlgeschlagen.'});
+    if (session===state.csrf) drawCache({...lastCache,error:'Cache-Abfrage fehlgeschlagen.'});
   } finally {
-    nextCache=repo===state.repo?Date.now()+60000:0;
-    cacheBusy=el('reloadCache').disabled=false;
+    nextCache=session===state.csrf?Date.now()+60000:0;
+    cacheBusy=false;
+    cacheControls();
   }
 }
 el('reloadCache').onclick=()=>loadCache(true);
@@ -259,10 +327,12 @@ function showSettings(s) {
 function render(s) {
   const first=!state,restarted=first||state.csrf!==s.csrf||state.repo!==s.repo;
   const changed=restarted||state.revision!==s.revision||state.recent[0]?.started!==s.recent[0]?.started;
-  const cleaned=state?.result!==s.result && s.result?.startsWith('Cache geleert');
+  const cleaned=state?.cache_revision!==s.cache_revision;
   state=s;
+  if ((restarted||cleaned)&&el('clearDialog').open) el('clearDialog').close();
   if (restarted&&!first) {
     lastCache=null;
+    note('cacheFeedback','');
     historyRevision=null;
     drawCache({});
     put('checkResult','');
@@ -287,9 +357,9 @@ function render(s) {
   }
   el('configure').hidden=!!s.repo&&s.paired;
   el('check').disabled=s.active;
-  el('reloadCache').disabled=cacheBusy||!s.repo;
-  el('reset').hidden=s.active||!s.paired;
-  el('newBuild').hidden=!s.settings.direct_build_enabled||!s.repo||!s.paired||s.active;
+  cacheControls();
+  el('reset').hidden=s.active||s.busy||clearing||!s.paired;
+  el('newBuild').hidden=!s.settings.direct_build_enabled||!s.repo||!s.paired||s.active||s.busy||clearing;
   if (el('newBuild').hidden&&el('direct').open) el('direct').close();
   note('automation',s.warning);
   note('outcome',s.result);

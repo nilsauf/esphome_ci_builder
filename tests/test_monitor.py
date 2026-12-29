@@ -1,4 +1,4 @@
-"""Local history, read-only cache accounting and dashboard routes."""
+"""Local history, cache management and dashboard routes."""
 import asyncio
 import json
 from pathlib import Path
@@ -172,6 +172,132 @@ class Monitor(unittest.IsolatedAsyncioTestCase):
         self.remote.cache_entries = invalidate
         self.assertEqual((await view.read())["files"], [])
         self.assertFalse((self.root / "build-cache.key").exists())
+
+    async def cache_client(self):
+        async def ingress(req):
+            return await self.b.handle(req.clone(remote="172.30.32.2"))
+
+        server = web.Application()
+        server.router.add_route("*", "/{path:.*}", ingress)
+        client = await self.enterAsyncContext(TestClient(TestServer(server)))
+        client.session.headers["X-Bridge-CSRF"] = self.b.csrf
+        return client
+
+    async def test_delete_one_then_all_preserves_other_branches_and_installations(self):
+        other = Path("peer/two/test.yaml")
+        with self.b.history.track(FILE, REPO, "Aus"):
+            self.b.history.advance("return", 42, "Aus")
+        before = self.b.registry().select(FILE)
+        unchanged = self.b.registry().select(other)
+        saved = self.b.history.path.read_bytes()
+        rows = [self.entry(1), self.entry(2, group="objects"), self.entry(3, other),
+                dict(self.entry(4), ref="refs/heads/another"), dict(self.entry(5), key="unrelated"),
+                dict(self.entry(6), key=self.entry(6)["key"].replace(
+                    self.b.registry().prefix, "esp-v3-"+"0"*24+"-"))]
+        deleted = []
+
+        async def github(method, path):
+            if method == "GET" and path.startswith("caches?"):
+                # GitHub may return stale or imprecisely filtered results.
+                return {"actions_caches": [r for r in rows if r["id"] not in deleted]}
+            if method == "GET":
+                raise APIError(403)
+            self.assertEqual(method, "DELETE")
+            self.assertNotEqual(before, self.b.registry().select(FILE))
+            deleted.append(int(path.split("/")[1]))
+
+        self.remote.github = github
+        client = await self.cache_client()
+        first = await (await client.get("/cache")).json()
+        self.assertEqual(len(first["files"]), 2)
+        named = next(f for f in first["files"] if f["name"])
+        single = {"scope": "yaml", "delete_id": named["delete_id"]}
+        response = await client.post("/cache/clear", json=single)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(await response.json(), {"deleted": 2})
+        self.assertEqual(deleted, [1, 2])
+        self.assertEqual(unchanged, self.b.registry().select(other))
+        self.assertEqual((await client.post("/cache/clear", json=single)).status, 409)
+        second = await (await client.get("/cache")).json()
+        self.assertIsNone(second["files"][0]["name"])
+        self.assertEqual(second["total"], 10)
+        response = await client.post("/cache/clear", json={"scope": "all", "delete_id": second["delete_all_id"]})
+        self.assertEqual(await response.json(), {"deleted": 1})
+        self.assertNotEqual(unchanged, self.b.registry().select(other))
+        self.assertEqual(deleted, [1, 2, 3])
+        self.assertEqual(self.b.history.path.read_bytes(), saved)
+        self.assertFalse(self.b.builds.busy)
+        empty = await (await client.get("/cache")).json()
+        self.assertEqual(empty["files"], [])
+        self.assertNotIn("delete_all_id", empty)
+
+    async def test_clear_requires_ingress_csrf_explicit_scope_and_fresh_selection(self):
+        self.remote.cache_entries = AsyncMock(return_value=[self.entry(11)])
+        self.remote.purge = AsyncMock()
+        client = await self.cache_client()
+        path = "/cache/clear"
+        before = self.b.registry().select(FILE)
+        snapshot = await (await client.get("/cache")).json()
+        f = snapshot["files"][0]
+        self.assertIsNone(f["name"])
+        target = dict(scope="yaml", delete_id=f["delete_id"])
+        with self.assertRaises(web.HTTPForbidden):
+            await self.b.handle(SimpleNamespace(remote="127.0.0.1", method="POST", path=path))
+        self.assertEqual((await client.get(path)).status, 404)
+        self.assertEqual((await client.post(path, headers={"X-Bridge-CSRF": "bad"}, json=target)).status, 403)
+        self.assertEqual((await client.post(path, data="{")).status, 400)
+        for bad in [{}, [], {"scope":"all"}, {"delete_id":f["delete_id"]},
+                    dict(target, scope="*"), dict(target, prefix=self.b.registry().prefix),
+                    dict(target, delete_id=None), dict(target, delete_id="")]:
+            self.assertEqual((await client.post(path, json=bad)).status, 400)
+        for bad in [dict(target, scope="all"), dict(target, delete_id=snapshot["delete_all_id"]),
+                    dict(target, delete_id=f["short"]), dict(target, delete_id=cache_keys.file_id(FILE))]:
+            self.assertEqual((await client.post(path, json=bad)).status, 409)
+        self.b.overview._last -= 121
+        self.assertEqual((await client.post(path, json=target)).status, 409)
+        self.remote.cache_entries.side_effect = APIError(403)
+        stale = await (await client.get("/cache")).json()
+        self.assertTrue(stale["error"])
+        self.assertEqual((await client.post(path, json=target)).status, 409)
+        self.assertEqual(before, self.b.registry().select(FILE))
+        self.remote.purge.assert_not_awaited()
+
+    async def test_busy_or_changed_branch_rejects_clear_before_rotation(self):
+        self.remote.cache_entries = AsyncMock(return_value=[self.entry(6)])
+        self.remote.purge = AsyncMock()
+        before = self.b.registry().select(FILE)
+        client = await self.cache_client()
+        snapshot = await self.b.overview.read()
+        target = dict(scope="all", delete_id=snapshot["delete_all_id"])
+        async with self.b.builds.maintenance():
+            self.assertTrue(self.b.status()["busy"])
+            async with asyncio.timeout(2):
+                response = await client.post("/cache/clear", json=target)
+            self.assertEqual(response.status, 409)
+        self.remote.branch.return_value = "new-default"
+        self.assertEqual((await client.post("/cache/clear", json=target)).status, 409)
+        self.assertEqual(before, self.b.registry().select(FILE))
+        self.remote.purge.assert_not_awaited()
+
+    async def test_failed_delete_blocks_old_cache_and_allows_retry_for_unknown_file(self):
+        self.remote.cache_entries = AsyncMock(return_value=[self.entry(17)])
+        self.remote.purge = AsyncMock(side_effect=[RuntimeError("private-token"), 1])
+        client = await self.cache_client()
+        before = self.b.registry().select(FILE)
+        for expected in [502, 200]:
+            snapshot = await (await client.get("/cache")).json()
+            target = dict(scope="yaml", delete_id=snapshot["files"][0]["delete_id"])
+            response = await client.post("/cache/clear", json=target)
+            self.assertEqual(response.status, expected)
+            result = await response.json()
+            if expected == 502:
+                self.assertIn("ungültig", result["error"])
+                self.assertNotIn("private-token", result["error"])
+            self.assertNotEqual(before, self.b.registry().select(FILE))
+            self.assertEqual(self.remote.purge.await_args.args[0],
+                             self.b.registry().prefix + cache_keys.file_id(FILE) + "-")
+            self.assertFalse(self.b.builds.busy)
+        self.assertEqual(result["deleted"], 1)
 
     async def test_ingress_routes_and_no_credentials_in_monitor_data(self):
         with self.b.history.track(FILE, REPO, "Aus"):

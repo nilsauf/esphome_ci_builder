@@ -125,6 +125,14 @@ small{font-size:13.5px;line-height:1.5}
 .notice,.alert{padding:12px 16px;background:var(--pale);color:var(--ink);border-radius:10px}
 .alert{color:var(--warn);background:var(--danger)}
 #cacheError{color:var(--warn)}
+#cacheLock{margin:0 0 16px}
+#cacheRows button{padding:6px 12px;min-height:36px;font-size:14px}
+#clearDialog{overflow-wrap:anywhere}
+#clearSelection{display:block;margin:16px 0 4px}
+#clearEffect{margin-top:12px}
+#clearDialog .actions{justify-content:flex-end}
+#confirmClear{background:var(--warn);color:var(--panel)}
+#confirmClear:hover:enabled{filter:brightness(.92)}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 16px;margin:20px 0}
 dt,dd{padding-bottom:9px;border-bottom:1px solid var(--line)}
 dd{text-align:right;margin:0;font-weight:600}
@@ -182,6 +190,12 @@ pre{font:14px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:any
   .tablePanel table{font-size:13px}
   th,td{padding:13px 8px}
   td .badge{font-size:12px;padding:5px 9px}
+}
+@media(min-width:761px) and (max-width:970px){
+  #cacheRows table,#cacheRows button{font-size:12px}
+  #cacheRows td,#cacheRows th{padding:12px 6px}
+  #cacheRows td:first-child,#cacheRows th:first-child{padding-left:14px}
+  #cacheRows td:last-child,#cacheRows th:last-child{padding-right:14px}
 }
 @media(max-width:760px){
   .wrap{width:auto;margin-inline:16px}

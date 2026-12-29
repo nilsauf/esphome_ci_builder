@@ -94,9 +94,13 @@
 <div id="cacheDetail"></div>
 <article class="panel"><h2>Speicher dieser Brücke</h2>
 <dl><dt>Toolchains</dt><dd id="totalTools">–</dd><dt>Compiler-Objekte</dt><dd id="totalObjects">–</dd><dt>Insgesamt</dt><dd id="totalCache">–</dd><dt>Stand</dt><dd id="asOf">–</dd></dl>
-<small>GitHub kann die Belegung zeitverzögert melden. Zum Leeren einer YAML in ESPHome „Clean Build Files“ wählen.</small></article>
+<small>GitHub kann die Belegung zeitverzögert melden. Beim Löschen bleiben YAML-Dateien, Firmware und Build-Verlauf erhalten.</small></article>
 </div>
-<article class="panel tablePanel"><div class="title row spread"><h2>Cache je YAML</h2><span class="muted" id="filesCount"></span></div>
+<p id="cacheFeedback" class="notice" role="status" hidden></p>
+<p id="cacheLock" class="muted" hidden>Während eines Builds oder einer Bereinigung ist das Löschen gesperrt.</p>
+<article class="panel tablePanel"><div class="title row spread">
+<div class="row"><h2>Cache je YAML</h2><span class="muted" id="filesCount"></span></div>
+<button id="clearAll" class="danger" disabled>Gesamten Cache löschen</button></div>
 <div id="cacheRows"></div></article>
 <p class="muted">Alle gespeicherten Versionen der jeweiligen YAML auf dem Standardbranch sind enthalten. Bei unbekannten Dateien erscheint die gekürzte Kennung.</p>
 </section>
@@ -198,7 +202,14 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <label for="device">Gerät auswählen</label><select id="device"><option value="">Geräte laden …</option></select>
 <p id="hint"></p><div class="actions"><button class="primary" id="build" disabled>Build starten</button><button id="refresh">Liste neu laden</button></div>
 </dialog>
-<footer>ESPHome GitHub Bridge · 0.8.0 <span>Der Runner erhält beim Kompilieren die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</span></footer>
+<dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearSelection clearInfo clearEffect">
+<h2 id="clearTitle">Cache löschen?</h2>
+<strong id="clearSelection"></strong>
+<p id="clearInfo"></p>
+<p id="clearEffect">Alle Versionen der ausgewählten Toolchains und Compiler-Objekte werden auf GitHub gelöscht. Der nächste Build kann länger dauern.</p>
+<div class="actions"><button id="cancelClear" autofocus>Abbrechen</button><button id="confirmClear" class="danger">Cache löschen</button></div>
+</dialog>
+<footer>ESPHome GitHub Bridge · 0.9.0 <span>Der Runner erhält beim Kompilieren die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</span></footer>
 </main>
 </body>
 </html>

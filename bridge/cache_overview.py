@@ -1,5 +1,6 @@
-"""Read-only, bounded-rate cache reporting for this installation and its repository."""
+"""Report cache usage and bind dashboard actions to the current snapshot."""
 import asyncio
+import secrets
 import time
 
 if __package__:
@@ -26,8 +27,17 @@ def summarize(rows, names):
         last = row.get("last_accessed_at")
         if isinstance(last, str) and len(last) <= 40:
             item["last"] = max(last, item["last"])
-    return dict(**totals, total=sum(totals.values()),
+    # Never accept a cache key, GitHub ID, path or abbreviated digest as a selector.
+    targets = {}
+    for digest, item in files.items():
+        item["delete_id"] = secrets.token_urlsafe(18)
+        targets[("yaml", item["delete_id"])] = digest
+    data = dict(**totals, total=sum(totals.values()),
                 files=sorted(files.values(), key=lambda item: item["last"], reverse=True))
+    if files:
+        data["delete_all_id"] = secrets.token_urlsafe(18)
+        targets[("all", data["delete_all_id"])] = None
+    return data, targets
 
 
 class CacheOverview:
@@ -36,17 +46,29 @@ class CacheOverview:
         self._lock = asyncio.Lock()
         self._last = None
         self._snapshot = {}
+        self._targets = {}
+        self._prefix = None
         self._error = ""
-        self._generation = 0
+        self.revision = 0
 
     def invalidate(self):
-        self._generation += 1
+        self.revision += 1
         self._last = None
+        self._targets = {}
 
     def reset(self):
         self.invalidate()
         self._snapshot = {}
         self._error = ""
+
+    def selection(self, scope, delete_id):
+        key = (scope, delete_id)
+        if key not in self._targets or self._last is None or time.monotonic() - self._last > 120:
+            return None
+        registry = self.registry()
+        if not registry or registry.prefix != self._prefix:
+            return None
+        return registry, self._targets[key], self._snapshot["branch"]
 
     async def read(self, refresh=False):
         async with self._lock:
@@ -55,29 +77,31 @@ class CacheOverview:
                 return dict(self._snapshot, error=self._error)
             # A reset or clean may finish while the API request is in flight.
             while True:
-                generation = self._generation
+                generation = self.revision
                 try:
                     async with asyncio.timeout(45):
-                        snapshot = await self._fetch()
+                        snapshot, targets, prefix = await self._fetch()
                     error = ""
                 except Exception as exc:
-                    snapshot = self._snapshot
+                    snapshot, targets, prefix = self._snapshot, {}, None
                     error = str(exc) if isinstance(exc, Problem) else "GitHub-Cache derzeit nicht abrufbar."
-                if generation == self._generation:
+                if generation == self.revision:
                     self._last = time.monotonic()
                     self._snapshot, self._error = snapshot, error
+                    self._targets, self._prefix = targets, prefix
                     return dict(snapshot, error=error)
 
     async def _fetch(self):
         branch = await self.remote.branch()
         registry = self.registry()
         rows = await self.remote.cache_entries(registry.prefix, branch) if registry else []
-        data = summarize(rows, self.history.names(self.remote.repo))
+        data, targets = summarize(rows, self.history.names(self.remote.repo))
         # Optional endpoints may be unavailable to a restricted token.
         used, limit = await asyncio.gather(
             self._number("cache/usage", "active_caches_size_in_bytes"),
             self._number("cache/storage-limit", "max_cache_size_gb"))
-        return dict(data, branch=branch, repo_bytes=used, limit_gb=limit, checked=int(time.time()))
+        data.update(branch=branch, repo_bytes=used, limit_gb=limit, checked=int(time.time()))
+        return data, targets, registry.prefix if registry else None
 
     async def _number(self, path, key):
         try:

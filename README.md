@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.8.0
+# ESPHome GitHub Bridge 0.9.0
 
 Kopple den ESPHome Device Builder mit dem lokalen Home-Assistant-Add-on. Wähle im Device Builder **Installieren**. Sobald ein Kompilierauftrag beim Empfänger eintrifft, startet das Add-on einen eigenen GitHub-Actions-Lauf. Nach der Kompilierung schickt die Brücke die Firmware an ESPHome zurück. OTA, USB und der manuelle Download bleiben lokal.
 
@@ -21,11 +21,23 @@ Der Balken zählt abgeschlossene Phasen. Die Markierungen stehen für Runner-Sta
 
 Die Ansicht fragt den lokalen Status alle zwei Sekunden ab. Kurze Phasen können zwischen zwei Abfragen liegen. Die Cache-Daten werden bei geöffneter Übersicht oder Cache-Ansicht etwa jede Minute aktualisiert. **Aktualisieren** fordert frühestens nach zehn Sekunden neue Daten von GitHub an. Nach erfolgreichem Build oder Clean fragt die Brücke beim nächsten Abruf erneut an. GitHub kann die Cache-Sicherung erst später anzeigen. Bei einem Fehler bleiben verfügbare Messwerte mit Zeitstempel und Warnung sichtbar.
 
+**Cache im Dashboard löschen**
+
+1. Öffne **Cache** und wähle in der Zeile einer YAML **Löschen**. Bei gleichnamigen Dateien hilft die kurze Kennung aus dem Verlauf. **Gesamten Cache löschen** betrifft alle YAMLs dieser Brücke auf dem angezeigten Standardbranch. Die als **Sonstige** ausgewiesenen GitHub-Caches bleiben erhalten.
+2. Prüfe im Dialog die Auswahl, das Repository, den Branch, die Anzahl der Einträge und die Speichergröße. Bestätige die Löschung oder wähle **Abbrechen**. Während eines Builds, einer Bereinigung oder bei fehlenden aktuellen Daten ist die Aktion gesperrt. Bei einer veralteten Auswahl wähle **Aktualisieren** und prüfe sie erneut.
+3. Das Add-on setzt die Cache-Kennung zurück und löscht alle gespeicherten Versionen der betroffenen Toolchains und Compiler-Objekte, auch bei deaktiviertem Cache. Die Ansicht aktualisiert sich automatisch. GitHub kann die Belegung verzögert melden. Bei einer unvollständigen Löschung bleibt der alte Cache gesperrt. Prüfe die Actions-Schreibrechte und wiederhole die Löschung.
+
+Die Aktion startet keinen Runner. YAML-Dateien, lokale Build-Dateien, Firmware, Kopplung und Verlauf bleiben erhalten. Für die zusätzliche lokale Bereinigung verwende **Clean Build Files** in ESPHome. Der nächste Build einer bereinigten YAML kann länger dauern.
+
 **Verlauf und Datenschutz**
 
 Ein Build zählt als erfolgreich, sobald der lokale Empfänger die Firmware übernommen hat. Das Flashen erfolgt separat in ESPHome. Nach einem unerwarteten Neustart kennzeichnet die Brücke einen offenen Eintrag als **Unterbrochen**. Die angezeigte Mindestdauer reicht bis zur letzten gespeicherten Phase.
 
 Die Datei `/data/build-history.json` enthält lokal den YAML-Dateinamen, den Hash des relativen Pfads, Repository, Lauf-ID, Startzeit, Dauer, Phase, Ergebnis und Cache-Status. Projektinhalt, Compiler-Ausgabe und Token bleiben aus dem Verlauf heraus. **Kopplung löschen** lässt den Verlauf bestehen. Die Repo-Vorlage enthält ausschließlich die freigegebenen Quelldateien.
+
+## Update von 0.8.0
+
+Ersetze nach Abschluss laufender Builds den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` und baue das Add-on neu. Behalte die Add-on-Daten. Kopplung, Verlauf, Einstellungen und vorhandene Caches bleiben erhalten. Der Workflow und der Runner aus 0.8.0 sind kompatibel. Der vorhandene Token benötigt wie beim ESPHome-Clean **Actions → Read and write**.
 
 ## Update von 0.7.0
 
@@ -35,7 +47,7 @@ Einstellungen, Kopplung und Cache-Schlüssel bleiben verwendbar. Der Verlauf beg
 
 ## Update von 0.6.0
 
-Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.8.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
+Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.9.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
 
 Die fünf bisherigen Einstellungen, die Kopplung und die vorhandenen YAML-Caches bleiben verwendbar. Neue Optionen übernehmen ihre Standardwerte. Prüfe nach dem Neustart **Aktive Einstellungen** und teste die Probe über **Installieren → Manuell herunterladen**.
 
@@ -163,13 +175,13 @@ Bei Fehlercode, Ausnahme oder abgebrochenem Build verwirft der Runner den beschr
 ### Clean Build
 
 1. Prüfe, dass die Brücke in ESPHome als **Connected** angezeigt wird. Wähle im Gerätemenü **Clean Build Files** bzw. **Build-Dateien bereinigen**. Der Empfänger führt den normalen ESPHome-Clean aus. Erhält er `esphome clean <datei.yaml>`, meldet er die betroffene Datei an das Add-on.
-2. Das Add-on speichert sofort eine neue Kennung in `/data/cache-generations.json`. Es löscht über die GitHub-API die zugehörigen Toolchain- und Compiler-Einträge auf dem Standardbranch. Das gilt auch für ältere Image-Versionen. Andere YAMLs und andere Installationen bleiben erhalten. Nur ein eindeutig erkanntes `esphome clean-all` ohne Argument oder mit dem Stammverzeichnis des Empfängers setzt alle YAMLs dieser Installation zurück. Bei expliziten YAML-Pfaden bleibt das Bereinigen auf diese Dateien beschränkt. Ein gleichnamiges Argument eines anderen Programms löst keine Bereinigung aus.
+2. Das Add-on speichert sofort eine neue Kennung in `/data/cache-generations.json`. Es löscht über die GitHub-API die zugehörigen Toolchain- und Compiler-Einträge auf dem Standardbranch. Das gilt auch für ältere Image-Versionen. Andere YAMLs und andere Installationen bleiben erhalten. Beim Clean aus ESPHome setzt nur ein eindeutig erkanntes `esphome clean-all` ohne Argument oder mit dem Stammverzeichnis des Empfängers alle YAMLs dieser Installation zurück. Bei expliziten YAML-Pfaden bleibt das Bereinigen auf diese Dateien beschränkt. Ein gleichnamiges Argument eines anderen Programms löst keine Bereinigung aus.
 3. Warte auf die Clean-Bestätigung. Beim nächsten **Installieren** beginnt die Datei mit leerem Cache. Danach wird der neue Stand wiederverwendet. Ein Clean allein startet keine Action.
 4. Bei einer fehlgeschlagenen GitHub-Löschung meldet die Brücke den Fehler. Der gespeicherte neue Stand verhindert trotzdem die Wiederherstellung der alten Einträge. Prüfe die **Actions**-Schreibberechtigung und wiederhole Clean für die physische Löschung. Ein ausschließlich lokaler Clean bei getrennter Brücke kann keinen Remote-Cache löschen.
 
 **Messung zwischen zwei Actions-Läufen**
 
-Starte nach dem Pairing einen manuellen Download der Probe im Device Builder. Warte, bis der gesamte Workflow einschließlich Cache-Upload beendet ist. Starte dieselbe Konfiguration erneut. **Cache der YAML** zeigt die tatsächlich geladenen Gruppen. In GitHub unter **Actions → Caches** findest du die Einträge mit `esp-v3-`. Vergleiche die Laufzeiten beider Jobs einschließlich Cache-Transfer. Mit `cache_enabled: false` überspringt die Brücke Wiederherstellung und Sicherung. Vorhandene GitHub-Einträge bleiben beim Deaktivieren erhalten. Ein ausdrücklicher Clean löscht sie weiterhin.
+Starte nach dem Pairing einen manuellen Download der Probe im Device Builder. Warte, bis der gesamte Workflow einschließlich Cache-Upload beendet ist. Starte dieselbe Konfiguration erneut. **Cache beim Build** zeigt die tatsächlich geladenen Gruppen. In GitHub unter **Actions → Caches** findest du die Einträge mit `esp-v3-`. Vergleiche die Laufzeiten beider Jobs einschließlich Cache-Transfer. Mit `cache_enabled: false` überspringt die Brücke Wiederherstellung und Sicherung. Vorhandene GitHub-Einträge bleiben beim Deaktivieren erhalten. Ein ausdrücklicher Clean löscht sie weiterhin.
 
 ## 6. Vertrauen und Grenzen
 
@@ -196,8 +208,8 @@ Starte nach dem Pairing einen manuellen Download der Probe im Device Builder. Wa
 | `bridge/settings.py` | `Settings` prüft die Home-Assistant-Optionen. `BuildOptions` begrenzt die Einstellungen, die im Projekt zum Runner gelangen, und prüft sie dort erneut. |
 | `bridge/session.py` | `BuildSession` verarbeitet die Aufträge einzeln und wartet auf die Bestätigung der lokalen Firmware-Übernahme. |
 | `bridge/history.py` | `BuildHistory` führt den lokalen Verlauf und speichert Phasenwechsel sowie Ergebnisse. |
-| `bridge/cache_overview.py` | `CacheOverview` fasst die GitHub-Cache-Einträge je YAML zusammen und begrenzt die Abfragehäufigkeit. |
-| `bridge/index.html`, `bridge/ui.js` und `bridge/ui.css` | Dashboard mit relativen Ingress-Pfaden. Die Daten kommen über `/status`, `/history` und `/cache`. |
+| `bridge/cache_overview.py` | `CacheOverview` fasst die GitHub-Cache-Einträge je YAML zusammen und ordnet die Löschaktionen der aktuellen Übersicht zu. |
+| `bridge/index.html`, `bridge/ui.js` und `bridge/ui.css` | Dashboard mit relativen Ingress-Pfaden. Die Daten kommen über `/status`, `/history` und `/cache`. Bestätigte Löschungen gehen per POST an `/cache/clear`. |
 | `bridge/remote.py` | `Remote` startet den Lauf, ruft Logs ab und verwaltet den Entwurf. |
 | `bridge/github_api.py` und `bridge/exchange.py` | Die GitHub-API, Entwürfe und verschlüsselten Dateien werden auf beiden Seiten gleich behandelt. |
 | `build_cache.py` | `Workspace.for_build()` stellt ein isoliertes Projekt und den Cache bereit. Erst `commit()` und das fehlerfreie Verlassen des Kontexts erlauben die Sicherung. |

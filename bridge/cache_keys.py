@@ -71,13 +71,17 @@ class Registry:
         return {"namespace": scope, "cache_key": self.derive("archive/" + scope)}
 
     def rotate(self, path):
-        # Commit before the first network call. Even a failed deletion or a
+        return self.rotate_digest(None if path is None else file_id(path))
+
+    def rotate_digest(self, digest):
+        # Commit before the first remote deletion. Even a failed deletion or a
         # late upload cannot restore an older generation after this point.
-        if path is None:
+        if digest is None:
             self.generations = {"*": secrets.token_hex(16)}
             prefix = self.prefix
         else:
-            digest = file_id(path)
+            if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("Invalid cache digest")
             self.generations[digest] = secrets.token_hex(16)
             prefix = self.prefix + digest + "-"
         with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as tmp:

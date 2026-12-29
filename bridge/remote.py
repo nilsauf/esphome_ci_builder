@@ -104,8 +104,12 @@ class Remote:
             page += 1
         return list(entries.values())
 
-    async def purge(self, prefix):
-        ids = [row["id"] for row in await self.cache_entries(prefix, await self.branch())]
+    async def purge(self, prefix, *, branch=None):
+        if not re.fullmatch(keys.INSTALL, prefix) and not re.fullmatch(keys.FILE, prefix):
+            raise Problem("Ungültige Cache-Auswahl.")
+        if branch is None:
+            branch = await self.branch()
+        ids = [row["id"] for row in await self.cache_entries(prefix, branch)]
         for cid in sorted(ids):
             await self.github("DELETE", f"caches/{cid}")
         return len(ids)
