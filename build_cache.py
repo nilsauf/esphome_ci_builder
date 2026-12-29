@@ -1,7 +1,9 @@
 """Private, authenticated cache archives. Only the dedicated /cache mount is eligible."""
+import asyncio
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 import hashlib
 import re
-from bridge import cache_keys as keys
 import os
 import secrets
 import shutil
@@ -9,6 +11,9 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+
+from bridge import cache_keys as keys
+from bridge.common import run_blocking
 
 TOOLS = ("idf", "arduino8266", "sdk-nrf", "host", "pio-packages", "pio-platforms")
 OBJECTS = ("ccache", "platformio-ccache", "idf/ccache", "arduino8266/ccache",
@@ -174,72 +179,94 @@ def action(mode, prefix, archive):
         raise RuntimeError("Cache action failed")
 
 
+@dataclass
+class Build:
+    directory: Path
+    cache_dir: Path
+    hits: list[str] | None
+    _committed: bool = field(default=False, init=False)
+
+    def mounts(self):
+        return ["--mount", f"type=bind,src={self.directory},dst=/config",
+                *mount(self.cache_dir)]
+
+    def commit(self):
+        """Only effective if the entire context also exits normally."""
+        self._committed = True
+
+
 class Workspace:
-    """One mounted cache at a time. Never reuse build files across YAMLs."""
+    """Exclusive writable cache. Only successful builds survive the context."""
+
     def __init__(self, base, enabled):
-        self.root = base / "cache"
-        self.archives = Path(os.environ["RUNNER_TEMP"]) / "esp-encrypted"
-        self.enabled = enabled
-        self.active = None
-        self.archive = None
-        self.dirty = False
-        self.scope = os.environ["CACHE_SCOPE"]
-        self.hits = []
+        self._base = base
+        self._root = base / "cache"
+        self._archives = Path(os.environ["RUNNER_TEMP"]) / "esp-encrypted"
+        self._scope = os.environ["CACHE_SCOPE"]
+        self._enabled = enabled
+        self._lock = asyncio.Lock()
+        self._active = self._archive = None
 
-    def transfer(self, mode, kind):
-        prefix = f"{self.active}-{self.scope}-{kind}-"
-        try:
-            action(mode, prefix, self.archives / (kind + ".enc"))
-        except (OSError, RuntimeError, subprocess.TimeoutExpired):
-            if mode == "restore":
-                (self.archives / (kind + ".enc")).unlink(missing_ok=True)
-            print(f"{kind}: GitHub-Cache {mode} übersprungen.", flush=True)
+    @asynccontextmanager
+    async def for_build(self, request):
+        identity = keys.CacheIdentity.from_request(request, self._enabled)
+        async with self._lock:
+            success = False
+            try:
+                hits = await run_blocking(self._select, identity)
+                with tempfile.TemporaryDirectory(dir=self._base) as tmp:
+                    build = Build(Path(tmp), self._root, hits)
+                    yield build
+                success = build._committed
+            finally:
+                # The writable tree may include changes to previously warm
+                # files. On any failure restore from GitHub on the next use.
+                if not success or not self._enabled:
+                    await run_blocking(self._close, False)
 
-    def close(self, save=True):
-        if save and self.dirty and self.archive:
-            for kind in self.archive.save():
-                self.transfer("save", kind)
-        for folder in (self.root, self.archives):
-            if folder.exists():
-                shutil.rmtree(folder)
-        self.active = self.archive = None
-        self.dirty = False
-        self.hits = []
-
-    def clear(self, prefix):
+    async def clear(self, prefix):
         if not (re.fullmatch(keys.INSTALL, prefix) or re.fullmatch(keys.FILE, prefix)):
             raise ValueError("Invalid cache prefix")
-        if self.active and (self.active.startswith(prefix) or not self.enabled):
-            self.close(save=False)
+        async with self._lock:
+            if self._active and self._active.namespace.startswith(prefix):
+                await run_blocking(self._close, False)
 
-    def select(self, msg):
-        digest = msg["file"]
-        if not re.fullmatch("[0-9a-f]{64}", digest):
-            raise ValueError("Invalid YAML identifier")
-        if self.enabled:
-            namespace = msg["namespace"]
-            if (not re.fullmatch(keys.NAMESPACE, namespace)
-                    or namespace.split("-")[-2] != digest
-                    or not re.fullmatch("[0-9a-f]{64}", msg["cache_key"])):
-                raise ValueError("Invalid cache identity")
-            if self.active == namespace:
-                return self.hits
-        else:
-            namespace = digest
-        self.close(save=True)
-        if self.enabled:
-            self.active = namespace
-            self.archives.mkdir(mode=0o700)
-            try:
-                for kind in GROUPS:
-                    self.transfer("restore", kind)
-                self.archive = Cache(self.root, self.archives, bytes.fromhex(msg["cache_key"]),
-                                     namespace + "/" + self.scope)
-                self.hits = self.archive.load()
-            except Exception:
-                self.close(save=False)
-                raise
-            return self.hits
-        self.root.mkdir(mode=0o700)
-        self.active = namespace
-        return None
+    async def close(self, save=True):
+        async with self._lock:
+            await run_blocking(self._close, save)
+
+    def _transfer(self, mode, kind):
+        prefix = self._active.prefix(self._scope, kind)
+        archive = self._archives / (kind + ".enc")
+        try:
+            action(mode, prefix, archive)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            if mode == "restore":
+                archive.unlink(missing_ok=True)
+            print(f"{kind}: GitHub-Cache {mode} übersprungen.", flush=True)
+
+    def _close(self, save):
+        try:
+            if save and self._archive:
+                for kind in self._archive.save():
+                    self._transfer("save", kind)
+        finally:
+            self._active = self._archive = None
+            for folder in (self._root, self._archives):
+                if folder.exists():
+                    shutil.rmtree(folder)
+
+    def _select(self, identity):
+        if not self._enabled:
+            self._root.mkdir(mode=0o700)
+            return None
+        if self._active == identity:
+            return [kind for kind in GROUPS if any(members(self._root, kind))]
+        self._close(True)
+        self._active = identity
+        self._archives.mkdir(mode=0o700)
+        for kind in GROUPS:
+            self._transfer("restore", kind)
+        self._archive = Cache(self._root, self._archives, identity.key,
+                              identity.namespace + "/" + self._scope)
+        return self._archive.load()

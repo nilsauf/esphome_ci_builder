@@ -1,10 +1,12 @@
 """Verify what a user actually receives from the add-on, without GitHub."""
+import asyncio
 from io import BytesIO
 from pathlib import Path
 import runpy
 import shlex
 import secrets
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -30,8 +32,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.content_type, "application/zip")
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertIn('filename="esphome-build-repo.zip"',response.headers["Content-Disposition"])
-        self.assertFalse(bridge.active())
-        self.assertIsNone(bridge.run_id)
+        self.assertFalse(bridge.builds.active)
+        self.assertIsNone(bridge.status()["run"])
         with self.assertRaises(web.HTTPForbidden):
             await bridge.handle(request(remote="127.0.0.1"))
         with self.assertRaises(web.HTTPNotFound):
@@ -68,9 +70,9 @@ class Template(unittest.IsolatedAsyncioTestCase):
                                                  "build-cache.key","cache-generations.json"})
                 self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
                                  f"Refresh template with python3 bridge/repo_template.py ({name})")
-                self.assertNotIn(bridge.repo.encode(), archive.read(name))
-                self.assertNotIn(bridge.token.encode(), archive.read(name))
-                self.assertNotIn(bridge.key.encode(), archive.read(name))
+                self.assertNotIn(bridge.remote.repo.encode(), archive.read(name))
+                self.assertNotIn(bridge.remote.token.encode(), archive.read(name))
+                self.assertNotIn(bridge.remote.key.encode(), archive.read(name))
                 self.assertNotIn(bridge.csrf.encode(), archive.read(name))
 
     async def test_guide_and_real_repo_layout(self):
@@ -104,6 +106,12 @@ class Template(unittest.IsolatedAsyncioTestCase):
                     (dest/Path(filename).name).write_bytes((repo/"bridge"/filename).read_bytes())
             code = runpy.run_path(str(image / "repo_template.py"))
             self.assertEqual(code["download"](),payload)
+            # Exercise the flat import layout used by the actual image entrypoint.
+            await asyncio.to_thread(
+                subprocess.run, [sys.executable, "-B", "-c",
+                                 "import app, compiler, receiver, repo_template, smoke; "
+                                 "assert not app.Bridge({}).status()['active']; repo_template.download()"],
+                cwd=image, check=True)
             # Check exactly the offline Git commands shown in the UI.
             commands = home.split('<pre id="gitCommands">')[1].split('</pre>')[0]
             self.assertEqual(commands.splitlines()[0],"git init -b main")

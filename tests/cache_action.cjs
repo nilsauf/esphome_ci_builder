@@ -18,10 +18,17 @@ try {
        "runs:\n  using: 'node24'\n  main: '../dist/"+mode+"-only/index.js'\n");
     fs.writeFileSync(path.join(dist,'index.js'),
       'const e = process.env; require("node:fs").writeFileSync("result",JSON.stringify([e.INPUT_PATH,e.INPUT_KEY,e["INPUT_RESTORE-KEYS"]]))');
-    for (const kind of ['objects','tools']) {
-      const prefix = 'esp-v3-' + [24,64,32,64].map(n=>'a'.repeat(n)).join('-')+'-'+kind+'-';
-      const key = prefix + '42-1-' + 'b'.repeat(16);
-      const file = path.join(temp,kind+'.enc');
+    const {base, cases, order} = require('./cache_keys.json');
+    for (const [valid, changes] of cases) {
+      const parts = {...base, ...changes};
+      const fields = order.map(name => parts[name]);
+      const prefix = fields.slice(0, 6).join('-') + '-';
+      const key = fields.join('-');
+      const file = path.join(temp, 'archive.enc');
+      if (!valid) {
+        assert.throws(() => run(mode,file,key,prefix), /Unexpected cache input/);
+        continue;
+      }
       assert.equal(run(mode,file,key,prefix),0);
       assert.deepEqual(JSON.parse(fs.readFileSync('result')), [file,key,mode==='restore'?prefix:null]);
       assert.throws(()=>run(mode,file,key,'esp-v3-'));

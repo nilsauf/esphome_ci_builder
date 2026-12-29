@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.5.0
+# ESPHome GitHub Bridge 0.5.1
 
 Das Add-on nimmt Builds von ESPHome entgegen und startet GitHub Actions bei Bedarf. Der GitHub-Runner verarbeitet das Konfigurationspaket mit den für die Firmware benötigten Geheimnissen.
 
@@ -69,17 +69,22 @@ Speichere die Einstellungen und starte die App neu. **GitHub prüfen** liest das
 2. Vergleiche den Fingerabdruck und gib den Einmalschlüssel aus der App nur bei Übereinstimmung ein. Bei abgelaufenem Kopplungsfenster starte die ungekoppelte App neu.
 3. Aktiviere die automatische Weiterleitung, wähle nur diese Brücke als aktiven Empfänger, setze die Versionsregel auf `exact_required` und deaktiviere den lokalen Pool. Device Builder, Add-on und Workflow brauchen dieselbe ESPHome-Version.
 
+## Update von 0.4.0 oder 0.5.0
+
+Beende die Sitzung. Aktualisiere im privaten Repo gemeinsam `runner.py`, `build_cache.py` und das vollständige Verzeichnis `bridge/` inklusive `repo-assets.zip`. Ersetze den lokalen Add-on-Ordner durch die neue Version von `bridge/` und baue das Add-on neu. Die bestehende Kopplung und die gespeicherten YAML-Caches bleiben verwendbar.
+
 ## Installieren
 
 Wähle im originalen ESPHome **Installieren**. Zum Test zuerst die Probe aus dem Repo manuell herunterladen. Der lokale Server bleibt verbunden. Sobald er einen Kompilierauftrag erhält, startet GitHub automatisch. Der Device Builder übernimmt die lokale Installation.
 
 - **Runner vorab starten** ist optional. Der Leerlaufzähler pausiert bei laufenden Aufträgen. Das Zeitlimit von 25 Minuten gilt auch bei laufendem Build. Nach fünf Sekunden ohne Folgeauftrag kann der Runner den Cache sichern und sich beenden.
 - **Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Diese Zusatzfunktion setzt eine Kopplung mit 127.0.0.1 voraus.
+- **Runner beenden** bricht auch die bereits bei der Brücke wartenden Builds ab. Ein neuer Auftrag kann wieder automatisch starten.
 - **Kopplung löschen** entfernt auch den lokalen Cache-Schlüssel.
 
 ## Cache pro Datei und Clean Build
 
-Für jede Haupt-YAML gibt es einen eigenen GitHub-Cache. Änderungen am Inhalt derselben Datei erhalten den Cache. Beim ersten Build nach dem Update auf 0.4.0 startet jede YAML mit leerem Cache.
+Für jede Haupt-YAML gibt es einen eigenen GitHub-Cache. Änderungen am Inhalt derselben Datei erhalten den Cache. Nach einem Fehler oder Abbruch verwirft der Runner den aktuellen Arbeitsstand. Beim nächsten Build lädt er die letzte erfolgreiche Sicherung dieser YAML. Noch nicht hochgeladene Änderungen derselben Sitzung können verloren gehen.
 
 Wähle bei verbundener Brücke in ESPHome **Clean Build Files** für dein Gerät. Sobald der Empfänger den Clean-Auftrag erhält, verwirft er die Arbeitsdaten dieser YAML und löscht ihre beiden Cache-Gruppen auf GitHub. Andere Geräte behalten ihre Einträge. Das Bereinigen startet keinen Runner. Ein ausdrücklicher Reset der gesamten Build-Umgebung über `clean-all` betrifft alle Geräte dieser Installation.
 

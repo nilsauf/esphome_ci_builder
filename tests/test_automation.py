@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import copy
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, AsyncMock
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from bridge import app
+from bridge import remote, app
 from bridge.dashboard import Dashboard, Problem, configurations, target
 
 NAME = "living-room.yaml"
@@ -24,7 +25,7 @@ class Options(unittest.TestCase):
     def test_allowed_urls(self):
         for raw in ["user/repo", "https://github.com/user/repo",
                     "https://github.com/user/repo.git", " https://github.com/user/repo/ "]:
-            self.assertEqual(app.parse_repository(raw), "user/repo")
+            self.assertEqual(remote.parse_repository(raw), "user/repo")
         b = app.Bridge({"repository": "https://github.com/user/repo.git",
                         "github_token":"secret-test"})
         self.assertEqual(b.status()["repo"],"user/repo")
@@ -34,7 +35,7 @@ class Options(unittest.TestCase):
         for invalid in ("http://github.com/x/y", "https://github.com.evil.example/a/b",
                         "https://token@github.com/u/r", "https://github.com/u/r?token=test",
                         "https://github.com/u/..", "u/.git", "a/b/c", "x/y#test"):
-            self.assertEqual(app.parse_repository(invalid), "")
+            self.assertEqual(remote.parse_repository(invalid), "")
 
     def test_cache_secret_persistence(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(app, "IDENTITY", Path(tmp)/"id"):
@@ -80,35 +81,53 @@ class Api(unittest.IsolatedAsyncioTestCase):
             dashboard.port = server.port
             self.assertEqual(await dashboard.devices(), [NAME])
             await dashboard.check(NAME)
-            async with dashboard.snapshot() as (ws, state):
-                self.assertEqual(await dashboard.compile(ws, state, NAME), "42")
+            self.assertEqual(await dashboard.request_compile(NAME), "42")
             self.assertEqual(calls, ["subscribe_events"]*3+["firmware/compile"])
 
     async def test_wait_for_peer(self):
         ws = AsyncMock()
-        self.assertIsNone(await Dashboard("test").compile(ws, dict(STATE,peer_queue_status=[]),NAME))
-        ws.send_json.assert_not_called()
+        dashboard = Dashboard("test")
+        state = dict(STATE, peer_queue_status=[])
+
+        @asynccontextmanager
+        async def snapshot():
+            yield ws, state
+
+        with patch.object(dashboard, "_snapshot", snapshot):
+            self.assertIsNone(await dashboard.request_compile(NAME))
+            ws.send_json.assert_not_called()
+            state.update(STATE)
+            state["firmware_jobs"] = [dict(configuration=NAME, status="running")]
+            with self.assertRaises(Problem):
+                await dashboard.request_compile(NAME)
+            ws.send_json.assert_not_called()
+            state["firmware_jobs"] = []
+            ws.receive_json.side_effect = TimeoutError()
+            with self.assertRaisesRegex(Problem, "nicht bestätigt"):
+                await dashboard.request_compile(NAME)
+            ws.send_json.assert_awaited_once()
 
     async def test_missing_device_no_dispatch(self):
         b = app.Bridge(dict(repository="user/repo",github_token="fake"))
-        b.requested = "not-a-device.yaml"
         b.dashboard.check = AsyncMock(side_effect=Problem("missing device"))
-        b.github = AsyncMock()
+        b.remote.github = AsyncMock()
         with patch.object(app, "IDENTITY", Path(__file__)):
-            await b.run()
-        b.github.assert_not_awaited()
+            b.builds.prewarm("not-a-device.yaml")
+            await b.builds.wait()
+            self.assertEqual(b.status()["message"], "missing device")
+        b.remote.github.assert_not_awaited()
 
     async def test_disabled_cache(self):
         b = app.Bridge({"cache_enabled":False})
-        b.github = AsyncMock(side_effect=[{"private":True,"default_branch":"master"},
+        b.remote.github = AsyncMock(side_effect=[{"private":True,"default_branch":"master"},
                                          {"workflow_run_id":100}])
-        await b.dispatch("100.64.0.1")
-        self.assertFalse(b.github.await_args.args[2]["inputs"]["use_cache"])
-        self.assertEqual(b.github.await_args.args[2]["ref"],"master")
+        await b.remote.dispatch("100.64.0.1")
+        self.assertFalse(b.remote.github.await_args.args[2]["inputs"]["use_cache"])
+        self.assertEqual(b.remote.github.await_args.args[2]["ref"],"master")
 
     async def test_no_public_dispatch(self):
         b = app.Bridge({})
-        b.github = AsyncMock(return_value={"private": False})
+        b.remote.github = AsyncMock(return_value={"private": False})
         with self.assertRaises(Problem):
-            await b.dispatch("100.64.0.1")
-        b.github.assert_awaited_once_with("GET", "")
+            await b.remote.dispatch("100.64.0.1")
+        b.remote.github.assert_awaited_once_with("GET", "")

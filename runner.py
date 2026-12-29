@@ -12,7 +12,7 @@ from bridge import transfer as t, cache_keys as keys
 from contextlib import suppress
 from pathlib import Path
 
-from bridge.common import CONTROL, MAX_LINE, PEER, node_ip, receive, send, tail_ip
+from bridge.common import CONTROL, MAX_LINE, PEER, node_ip, receive, run_blocking, send, tail_ip
 
 LIMIT = 25 * 60
 
@@ -42,7 +42,7 @@ async def addresses():
     raise StartupError("HA-Knoten oder Tailscale-IPv4 fehlt. Tags und Grants prüfen.")
 
 
-def compile_args(name, folder, path, subdir=None):
+def compile_args(name, build, path, subdir=None):
     config, _, data = t.project(path, subdir)
     # Match the absolute paths referenced by the receiver and idedata.json.
     return ["docker", "run", "--rm", "--name", name,
@@ -52,16 +52,15 @@ def compile_args(name, folder, path, subdir=None):
             "-e", "HOME=/config", "-e", "PYTHONUNBUFFERED=1",
             "-e", "PLATFORMIO_CORE_DIR=/config/.platformio",
             "-e", f"ESPHOME_DATA_DIR={t.ROOT / data}",
-            "--mount", f"type=bind,src={folder},dst=/config",
-            *build_cache.mount(Path(folder).parent / "cache"),
+            *build.mounts(),
             "--entrypoint", "esphome", os.environ["ESP_IMAGE"],
             "compile", str(t.ROOT / config)]
 
 
-async def docker_compile(folder, path, writer, subdir):
+async def docker_compile(build, path, writer, subdir):
     name = "esphome-" + secrets.token_hex(6)
     proc = await asyncio.create_subprocess_exec(
-        *compile_args(name, folder, path, subdir), stdout=asyncio.subprocess.PIPE,
+        *compile_args(name, build, path, subdir), stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT, limit=1024*1024)
     try:
         # Send compiler output only to the requesting Device Builder.
@@ -82,38 +81,36 @@ async def docker_compile(folder, path, writer, subdir):
             await proc.wait()
 
 
-async def compile_job(reader, writer, root, expected):
+async def compile_job(reader, writer, build, expected):
     await send(writer, {"event": "send"})
     msg = await receive(reader)
     config, source, data = t.project(msg["path"], msg["data"])
     if keys.file_id(config) != expected:
         raise ValueError("Mismatched YAML")
     blob = await t.read_blob(reader, msg["size"])
-    with tempfile.TemporaryDirectory(dir=root) as tmp:
-        folder = Path(tmp)
-        builds = folder / t.ROOT.relative_to("/config")
-        await asyncio.to_thread(t.extract, blob, builds / source)
-        if not (builds / config).is_file():
-            raise ValueError("No config")
-        compile_task = asyncio.create_task(docker_compile(folder, str(config), writer, str(data)))
-        disconnect = asyncio.create_task(reader.read(1))
-        try:
-            done, _ = await asyncio.wait([compile_task, disconnect],
-                                         return_when=asyncio.FIRST_COMPLETED)
-            if disconnect in done:
-                return False
-            if compile_task.result() != 0:
-                await send(writer, {"event": "result", "rc": 1})
-                return False
-            result = await asyncio.to_thread(t.pack, builds / data, outputs=True)
-            await send(writer, {"event": "result", "rc": 0, "size": len(result)})
-            writer.write(result)
-            await asyncio.wait_for(writer.drain(), 180)
-            return True
-        finally:
-            for task in (compile_task, disconnect):
-                task.cancel()
-            await asyncio.gather(compile_task, disconnect, return_exceptions=True)
+    builds = build.directory / t.ROOT.relative_to("/config")
+    await run_blocking(t.extract, blob, builds / source)
+    if not (builds / config).is_file():
+        raise ValueError("No config")
+    compile_task = asyncio.create_task(docker_compile(build, str(config), writer, str(data)))
+    disconnect = asyncio.create_task(reader.read(1))
+    try:
+        done, _ = await asyncio.wait([compile_task, disconnect],
+                                     return_when=asyncio.FIRST_COMPLETED)
+        if disconnect in done:
+            return False
+        if compile_task.result() != 0:
+            await send(writer, {"event": "result", "rc": 1})
+            return False
+        result = await run_blocking(t.pack, builds / data, outputs=True)
+        await send(writer, {"event": "result", "rc": 0, "size": len(result)})
+        writer.write(result)
+        await asyncio.wait_for(writer.drain(), 180)
+        return True
+    finally:
+        for task in (compile_task, disconnect):
+            task.cancel()
+        await asyncio.gather(compile_task, disconnect, return_exceptions=True)
 
 
 async def session(local, remote, reader, writer):
@@ -127,7 +124,6 @@ async def session(local, remote, reader, writer):
         root = Path(tmp)
         cache = build_cache.Workspace(root, enabled)
         current = set()
-        lock = asyncio.Lock()
         closing = False
 
         async def submit(r, w):
@@ -138,16 +134,16 @@ async def session(local, remote, reader, writer):
             current.add(task)
             try:
                 cmd = await receive(r)
-                async with lock:
-                    if cmd.get("command") == "clean":
-                        await asyncio.to_thread(cache.clear, cmd["prefix"])
-                        await send(w, {"event": "cleaned"})
-                        return
-                    if cmd.get("command") != "prepare":
-                        raise ValueError("Unknown request")
-                    hits = await asyncio.to_thread(cache.select, cmd)
-                    await send(w, {"event": "prepared", "cache": hits})
-                    cache.dirty = await compile_job(r, w, root, cmd["file"])
+                if cmd.get("command") == "clean":
+                    await cache.clear(cmd["prefix"])
+                    await send(w, {"event": "cleaned"})
+                    return
+                if cmd.get("command") != "prepare":
+                    raise ValueError("Unknown request")
+                async with cache.for_build(cmd) as build:
+                    await send(w, {"event": "prepared", "cache": build.hits})
+                    if await compile_job(r, w, build, cmd["file"]):
+                        build.commit()
             except Exception:
                 with suppress(OSError):
                     await send(w, {"event": "result", "rc": 1})
@@ -167,7 +163,7 @@ async def session(local, remote, reader, writer):
                 closing = True
                 save = cmd.get("save") is True and not current
                 if save:
-                    await asyncio.to_thread(cache.close, True)
+                    await cache.close()
                 await send(writer, {"event": "end"})
             except TimeoutError:
                 await send(writer, {"event": "end", "timeout": True})
@@ -176,6 +172,7 @@ async def session(local, remote, reader, writer):
                 for task in current:
                     task.cancel()
                 await asyncio.gather(*current, return_exceptions=True)
+                await cache.close(save=False)
 
 
 def benchmark():
@@ -198,7 +195,8 @@ def benchmark():
             if stage == "warm" and set(hits) != {"tools", "objects"}:
                 raise StartupError("Toolchain- oder Compiler-Cache blieb leer. Pfade prüfen.")
             prepared = time.monotonic()
-            subprocess.run(compile_args("probe-" + stage, folder, path), check=True)
+            build = build_cache.Build(folder, cache.root, hits)
+            subprocess.run(compile_args("probe-" + stage, build, path), check=True)
             result = t.pack(builds / "testpeer/.esphome", outputs=True)
             restored = base / ("receiver-" + stage)
             t.extract(result, restored, outputs=True)

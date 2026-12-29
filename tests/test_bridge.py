@@ -10,8 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import build_cache
 import runner
-from bridge import app, common as c
+from bridge import remote, app, common as c
 
 HA = "100.72.7.11"
 CI = "100.72.7.12"
@@ -79,7 +80,9 @@ class State(unittest.TestCase):
 
     @patch.dict(os.environ, {"ESP_IMAGE": "test"})
     def test_container_isolation(self):
-        args = runner.compile_args("example", "/tmp/example", "peer/dev/dev.yaml")
+        build = build_cache.Build(Path("/tmp/example"), Path("/tmp/toolchain"), [])
+        args = runner.compile_args("example", build, "peer/dev/dev.yaml")
+        self.assertIn("type=bind,src=/tmp/toolchain,dst=/cache", args)
         self.assertNotIn("-p", args)
         self.assertEqual(args[-2],"compile")
         self.assertTrue(args[-1].endswith("/.remote_builds/peer/dev/dev.yaml"))
@@ -92,15 +95,15 @@ class State(unittest.TestCase):
 class Protocol(unittest.IsolatedAsyncioTestCase):
     async def test_dispatch(self):
         b = app.Bridge({})
-        b.branch = AsyncMock(return_value="main")
-        b.github = AsyncMock(return_value={"workflow_run_id": RID})
-        await b.dispatch(HA)
-        b.github.assert_awaited_once_with("POST", "workflows/esphome-remote.yml/dispatches",
+        b.remote.branch = AsyncMock(return_value="main")
+        b.remote.github = AsyncMock(return_value={"workflow_run_id": RID})
+        run_id = await b.remote.dispatch(HA)
+        b.remote.github.assert_awaited_once_with("POST", "workflows/esphome-remote.yml/dispatches",
                                          {"ref":"main", "inputs":{"bridge_ip": HA, "use_cache": True}})
-        self.assertEqual(b.run_id, RID)
-        b.github.return_value = {}
+        self.assertEqual(run_id, RID)
+        b.remote.github.return_value = {}
         with self.assertRaises(app.Problem):
-            await b.dispatch(HA)
+            await b.remote.dispatch(HA)
 
     async def test_ingress(self):
         b = app.Bridge({"github_token": "do-not-show"})
@@ -122,12 +125,12 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         async def fake(*_):
             yield r, None
         b = app.Bridge({})
-        b.run_id = RID
-        b.github = AsyncMock(return_value={"status":"in_progress"})
-        with patch.object(app, "netcat", fake), patch.object(
-                app, "ts", AsyncMock(return_value=json.dumps(STATUS))):
+        b.remote.github = AsyncMock(return_value={"status":"in_progress"})
+        with patch.object(remote, "netcat", fake), patch.object(
+                remote, "ts", AsyncMock(return_value=json.dumps(STATUS))):
             with self.assertRaises(app.Problem):
-                await b.connect()
+                async with b.remote.connect(RID):
+                    self.fail("unexpected runner accepted")
 
     async def test_tcp_relay(self):
         async def echo(r, w):
@@ -172,7 +175,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
             proc = Process()
             spawn = AsyncMock(return_value=proc)
             b = app.Bridge({"github_token":"never-forward", "listen_lan":True})
-            b.github = AsyncMock()
+            b.remote.github = AsyncMock()
             async with await asyncio.start_server(lambda r,w:w.close(),"127.0.0.1",0) as listener:
                 port = listener.sockets[0].getsockname()[1]
                 with patch.object(app,"RECEIVER",receiver), patch.object(app,"IDENTITY",store), \
@@ -197,8 +200,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(json.loads(store.read_text()),fixture())
                             self.assertEqual(b.status()["banner"],"")
                             self.assertTrue(b.status()["paired"])
-                            self.assertFalse(b.active())
-                            b.github.assert_not_awaited()
+                            self.assertFalse(b.builds.active)
+                            b.remote.github.assert_not_awaited()
                     finally:
                         task.cancel()
                         await asyncio.gather(task,return_exceptions=True)

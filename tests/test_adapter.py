@@ -5,7 +5,7 @@ import unittest
 import io
 import zipfile
 
-from bridge import app, receiver, transfer as t
+from bridge import remote, app, receiver, transfer as t
 
 
 class Adapter(unittest.TestCase):
@@ -69,8 +69,134 @@ class Adapter(unittest.TestCase):
             self.assertEqual((old/"firmware.bin").read_bytes(),b"test")
 
     def test_image_consistent(self):
-        self.assertIn("FROM " + app.IMAGE,Path("bridge/Dockerfile").read_text())
-        self.assertIn("ESP_IMAGE: " + app.IMAGE,Path(".github/workflows/esphome-remote.yml").read_text())
+        self.assertIn("FROM " + remote.IMAGE,Path("bridge/Dockerfile").read_text())
+        self.assertIn("ESP_IMAGE: " + remote.IMAGE,Path(".github/workflows/esphome-remote.yml").read_text())
         self.assertTrue(app.Bridge({}).listen_lan)
         self.assertFalse(app.Bridge({"listen_lan":False}).listen_lan)
         self.assertEqual(t.ROOT,app.RECEIVER/".esphome/.remote_builds")
+
+
+class CommandScope(unittest.TestCase):
+    def test_unrelated_interpreters_commands_and_option_values(self):
+        for argv in (["python3", "helper.py", "clean-all"],
+                     ["python-helper", "-m", "esphome", "clean-all"],
+                     ["python3", "-m", "other", "esphome", "clean-all"],
+                     ["python3", "-c", "esphome", "compile", "lamp.yaml"],
+                     ["other", "esphome", "clean-all"],
+                     ["esphome", "logs", "--device", "clean-all"],
+                     ["esphome", "--substitution", "action", "clean-all", "logs", "a.yaml"],
+                     ["esphome", "--unknown", "compile", "lamp.yaml"],
+                     ["esphome", "clean-all", "--help"],
+                     ["esphome", "clean-all", "--unknown", "lamp.yaml"],
+                     ["esphome", "clean-all", "otherdir"],
+                     ["esphome", "clean-all", "lamp.yaml", "otherdir"],
+                     ["esphome", "clean"]):
+            with self.subTest(argv=argv):
+                self.assertIs(receiver.redirect(argv), argv)
+
+    def test_real_verb_after_options(self):
+        args = ["/env/bin/python3.13", "-u", "-m", "esphome.__main__",
+                "-s", "key", "clean-all", "--dashboard", "compile", "lamp.yaml"]
+        self.assertEqual(receiver.redirect(args)[2:], ["--compile", "lamp.yaml"])
+        for args in (["compile", "--only-generate", "a.yaml"],
+                     ["compile", "a.yaml", "b.yaml"], ["analyze-memory", "a.yaml"]):
+            self.assertEqual(receiver.redirect(["esphome", *args])[2:], ["--unsupported"])
+
+
+class FirmwarePublication(unittest.TestCase):
+    def test_rollback_before_and_after_each_move(self):
+        from unittest.mock import patch
+        files = ("storage/node.json", "idedata/node.json", "storage/new.json",
+                 "build/node/firmware.bin")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            data = root / "data"
+            for area in (root / "incoming", data):
+                for name in files:
+                    if area == data and name == "storage/new.json":
+                        continue
+                    dest = area / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(area.name)
+            other = data / "build/other/firmware.bin"
+            other.parent.mkdir()
+            other.write_text("unchanged")
+            payload = t.pack(root / "incoming", outputs=True)
+            replace = t.os.replace
+            store = t.FirmwareStore(data)
+
+            def state():
+                return {p.relative_to(data): p.read_bytes() for p in data.rglob("*") if p.is_file()}
+
+            before = state()
+            # Three previous entries, four new entries including new.json.
+            for index in range(7):
+                for after in (False, True):
+                    with self.subTest(index=index, after=after):
+                        moves = []
+                        def fail(src, dst):
+                            direct = lambda p: Path(p).relative_to(data).parts[0] in (
+                                "storage", "idedata", "build")
+                            if direct(src) or direct(dst):
+                                moves.append((src, dst))
+                                if len(moves) == index + 1:
+                                    if after:
+                                        replace(src, dst)
+                                    raise OSError("injected move failure")
+                            replace(src, dst)
+                        with patch.object(t.os, "replace", fail), self.assertRaises(OSError):
+                            store.publish(payload)
+                        self.assertEqual(state(), before)
+            store.publish(payload)
+            self.assertEqual(other.read_text(), "unchanged")
+            for name in files:
+                self.assertEqual((data / name).read_text(), "incoming")
+
+    def test_interrupted_publication_recovers_before_next_attempt(self):
+        import subprocess
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            data = root / "data"
+            for area in (data, root / "incoming"):
+                for name in ("build/node/firmware.bin", "idedata/node.json"):
+                    dest = area / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(area.name)
+            script = """
+import os, sys
+from pathlib import Path
+from bridge import transfer as t
+root = Path(sys.argv[1])
+replace = os.replace
+def interrupt(src, dst):
+    if Path(dst) == root / "data/build/node":
+        os._exit(73)
+    replace(src, dst)
+os.replace = interrupt
+t.FirmwareStore(root / "data").publish(t.pack(root / "incoming", outputs=True))
+"""
+            result = subprocess.run([sys.executable, "-B", "-c", script, str(root)])
+            self.assertEqual(result.returncode, 73)
+            self.assertFalse((data / "build/node").exists())
+            self.assertEqual((data / "idedata/node.json").read_text(), "incoming")
+            # Deliberately reject the next payload to inspect recovery in isolation.
+            with self.assertRaises(ValueError):
+                t.FirmwareStore(data).publish(b"")
+            self.assertEqual((data / "build/node/firmware.bin").read_text(), "data")
+            self.assertEqual((data / "idedata/node.json").read_text(), "data")
+            self.assertFalse(list(data.glob(".esp-publish-*")))
+
+
+class AdapterIntegration(unittest.TestCase):
+    def test_intercepted_command_reaches_compiler_once(self):
+        from unittest.mock import AsyncMock, patch
+        from bridge import compiler
+        path = t.ROOT / "peer/device/lamp.yaml"
+        for entry in (["esphome"], [sys.executable, "-m", "esphome"],
+                      ["/env/bin/python3", "/env/bin/esphome"]):
+            with self.subTest(entry=entry), patch.object(
+                    compiler, "compile_remote", AsyncMock(return_value=0)) as build:
+                argv = receiver.redirect([*entry, "--dashboard", "compile", str(path)])
+                self.assertEqual(compiler.main(argv[2:]), 0)
+                build.assert_awaited_once()
+                self.assertEqual(build.await_args.args[0], path)

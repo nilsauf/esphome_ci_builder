@@ -224,7 +224,7 @@ async function update(cmd = 'status') {
   } finally {busy = false}
 }
 el('start').onclick = () => update('start');
-el('stop').onclick = () => {if(confirm('Runner beenden? Ein laufender Build bricht ab.')) update('stop')};
+el('stop').onclick = () => {if(confirm('Runner beenden? Laufende und bei der Brücke wartende Builds werden abgebrochen.')) update('stop')};
 el('reset').onclick = () => {if(confirm('Kopplung unwiderruflich entfernen? In ESPHome musst du den Server danach erneut koppeln.')) update('reset')};
 update();
 setInterval(() => update(), 2000);

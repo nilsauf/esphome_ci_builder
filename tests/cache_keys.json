@@ -1,0 +1,27 @@
+{
+  "order": ["version", "installation", "yaml", "generation", "scope", "group", "run", "attempt", "nonce"],
+  "base": {
+    "version": "esp-v3",
+    "installation": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "yaml": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "generation": "cccccccccccccccccccccccccccccccc",
+    "scope": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "group": "tools",
+    "run": "42",
+    "attempt": "1",
+    "nonce": "eeeeeeeeeeeeeeee"
+  },
+  "cases": [
+    [true, {}],
+    [true, {"group": "objects", "attempt": "10"}],
+    [false, {"version": "esp-v2"}],
+    [false, {"installation": "AAAAAAAAAAAAAAAAAAAAAAAA"}],
+    [false, {"yaml": ""}],
+    [false, {"generation": "ccccccccccccccccccccccccccccccc"}],
+    [false, {"scope": "device.yaml"}],
+    [false, {"group": "other"}],
+    [false, {"run": "-1"}],
+    [false, {"attempt": "x"}],
+    [false, {"nonce": "0123456789abcdef0"}]
+  ]
+}

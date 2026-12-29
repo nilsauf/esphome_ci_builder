@@ -1,5 +1,8 @@
 """One extracted Device Builder project per job. No peer keys or parent dirs."""
+import fcntl
 import io
+import json
+import shutil
 import os
 from pathlib import Path
 import stat
@@ -67,7 +70,7 @@ def pack(folder, *, outputs=False, shared=False):
             if outputs and base == folder:
                 dirs[:] = [d for d in dirs if d in ("storage", "idedata", "build")]
             dirs[:] = [d for d in dirs if d not in (".git", ".esphome", "__pycache__")
-                       and not (base / d).is_symlink()]
+                       and not d.startswith(".esp-publish-") and not (base / d).is_symlink()]
             for name in names:
                 file = base / name
                 rel = relative(str(file.relative_to(folder)))
@@ -100,7 +103,8 @@ def _unpack(blob, folder, outputs):
             rel = relative(item.filename)
             if (item.compress_type != ZIP_STORED or item.file_size != item.compress_size
                     or rel in names or not stat.S_ISREG(item.external_attr >> 16)
-                    or (outputs and not artifact(rel)) or ".esphome" in rel.parts):
+                    or (outputs and not artifact(rel)) or ".esphome" in rel.parts
+                    or any(part.startswith(".esp-publish-") for part in rel.parts)):
                 raise ValueError("Unexpected entry")
             names.add(rel)
         if outputs:
@@ -125,32 +129,110 @@ def _unpack(blob, folder, outputs):
                     Path(tmp.name).unlink(missing_ok=True)
 
 
+class FirmwareStore:
+    """Publish a validated device directory and its JSON files as a unit."""
+
+    def __init__(self, folder):
+        self.folder = folder
+
+    def publish(self, blob):
+        if self.folder.resolve() != self.folder:
+            raise ValueError("Redirected destination")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        # Multiple receiver subprocesses can finish on the same dashboard.
+        fd = os.open(self.folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self._recover()
+            self._publish_locked(blob)
+        finally:
+            os.close(fd)
+
+    def _plan(self, stage, names):
+        if not isinstance(names, list) or not 1 <= len(names) <= COUNT:
+            raise ValueError("Invalid publication plan")
+        plan = []
+        for name in names:
+            rel = relative(name)
+            if rel.parts[0] == "build":
+                if len(rel.parts) != 2:
+                    raise ValueError("Invalid build target")
+            elif not artifact(rel):
+                raise ValueError("Invalid metadata target")
+            src = stage / "incoming" / rel
+            dest = self.folder / rel
+            backup = stage / str(len(plan))
+            if any(path.resolve() != path for path in (src, dest, backup)):
+                raise ValueError("Redirected publication path")
+            if dest.exists() and dest.is_dir() != (rel.parts[0] == "build"):
+                raise ValueError("Invalid publication destination")
+            plan.append((src, dest, backup))
+        return plan
+
+    def _recover(self):
+        # A killed receiver child cannot run its finally clause. A subsequent
+        # publisher holds the same directory lock and can resume the rollback.
+        for marker in self.folder.glob(".esp-publish-*/pending.json"):
+            if (marker.resolve() != marker or not marker.is_file()
+                    or marker.stat().st_size > COUNT * 6144):
+                raise ValueError("Invalid publication journal")
+            plan = self._plan(marker.parent, json.loads(marker.read_bytes()))
+            self._rollback(plan)
+            marker.unlink()
+            shutil.rmtree(marker.parent, ignore_errors=True)
+
+    def _publish_locked(self, blob):
+        stage = Path(tempfile.mkdtemp(dir=self.folder, prefix=".esp-publish-"))
+        incoming = stage / "incoming"
+        marker = stage / "pending.json"
+        try:
+            _unpack(blob, incoming, True)
+            target, = (incoming / "build").iterdir()
+            files = [p for group in ("storage", "idedata")
+                     for p in (incoming / group).rglob("*.json") if p.is_file()]
+            # Replacing the complete device directory removes stale OTA binaries.
+            names = [str(p.relative_to(incoming)) for p in [*files, target]]
+            plan = self._plan(stage, names)
+            for _, dest, _ in plan:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+            journal = stage / "plan"
+            journal.write_text(json.dumps(names))
+            os.replace(journal, marker)
+            try:
+                for src, dest, backup in plan:
+                    if dest.exists():
+                        os.replace(dest, backup)
+                    os.replace(src, dest)
+                marker.unlink()
+            except BaseException:
+                self._rollback(plan)
+                marker.unlink()
+                raise
+        finally:
+            # Never destroy the only backup if a rollback also failed.
+            if not marker.exists():
+                shutil.rmtree(stage, ignore_errors=True)
+
+    @staticmethod
+    def _rollback(changed):
+        errors = []
+        for src, dest, backup in reversed(changed):
+            try:
+                # Existence also covers an exception just after a successful move.
+                if not src.exists():
+                    os.replace(dest, src)
+                if backup.exists():
+                    os.replace(backup, dest)
+            except OSError as exc:
+                errors.append(exc)
+        if errors:
+            raise ExceptionGroup("Firmware rollback incomplete, backups retained", errors)
+
+
 def extract(blob, folder, *, outputs=False):
-    if not outputs:
-        return _unpack(blob, folder, False)
-    if folder.resolve() != folder:
-        raise ValueError("Redirected destination")
-    folder.mkdir(parents=True, exist_ok=True)
-    # A previous OTA or factory binary must not survive a fresh build of
-    # the same device. Keep other devices' output and peer state intact.
-    with tempfile.TemporaryDirectory(dir=folder) as temp:
-        stage = Path(temp)
-        _unpack(blob, stage, True)
-        target, = (stage / "build").iterdir()
-        dest = folder / "build" / target.name
-        if dest.resolve() != dest:
-            raise ValueError("Redirected build directory")
-        for group in ("storage", "idedata"):
-            for src in (stage / group).rglob("*.json"):
-                dst = folder / src.relative_to(stage)
-                if dst.resolve() != dst:
-                    raise ValueError("Redirected metadata")
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(src, dst)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.exists():
-            os.replace(dest, stage / "old")
-        os.replace(target, dest)
+    if outputs:
+        return FirmwareStore(folder).publish(blob)
+    return _unpack(blob, folder, False)
 
 
 async def read_blob(reader, size):

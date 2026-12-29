@@ -5,7 +5,7 @@ USER root
 HEALTHCHECK NONE
 COPY --from=ts /export/ /usr/local/bin/
 WORKDIR /app
-COPY app.py cache_keys.py common.py dashboard.py receiver.py compiler.py transfer.py smoke.py index.html ./
+COPY command.py remote.py session.py app.py cache_keys.py common.py dashboard.py receiver.py compiler.py transfer.py smoke.py index.html ./
 COPY repo_template.py repo-assets.zip config.yaml DOCS.md Dockerfile ./
 COPY translations/de.yaml translations/en.yaml ./translations/
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

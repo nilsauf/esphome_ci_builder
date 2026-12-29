@@ -7,28 +7,21 @@ import shutil
 import subprocess
 import sys
 
+if __package__:
+    from .command import ESPHomeCommand
+else:
+    from command import ESPHomeCommand
+
 ADAPTER = str(Path(__file__).with_name("compiler.py"))
 
 
 def redirect(argv):
-    if not isinstance(argv, (tuple, list)) or not argv:
+    command = ESPHomeCommand.parse(argv)
+    if command is None:
         return argv
-    words = [os.fsdecode(arg) for arg in argv]
-    if ADAPTER in words[:2]:
-        return argv
-    if not {"compile", "analyze-memory", "clean", "clean-all"}.intersection(words):
-        return argv
-    # Match the console script, python -m esphome, and python /path/to/esphome.
-    if not any(Path(word).name in ("esphome", "esphome.__main__")
-               for word in words) and not Path(words[0]).name.startswith("python"):
-        return argv
-    if "clean" in words or "clean-all" in words:
-        # Keep the original command, including an optional provisioned venv.
-        return [sys.executable, ADAPTER, "--mirror-clean", *words]
-    # A provisioned venv must never silently select a different compiler image.
-    if any("/.remote_builds/venvs/" in word for word in words):
-        return [sys.executable, ADAPTER, "--version-mismatch"]
-    return [sys.executable, ADAPTER, *words[1:]]
+    if command.action in ("clean", "clean-all"):
+        return [sys.executable, ADAPTER, "--mirror-clean", *map(os.fsdecode, argv)]
+    return [sys.executable, ADAPTER, "--" + command.action, *map(str, command.paths)]
 
 
 class Child(subprocess.Popen):

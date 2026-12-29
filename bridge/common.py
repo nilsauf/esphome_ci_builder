@@ -15,6 +15,20 @@ NAMES = (".device-builder-peer-link-key.bin", ".device-builder.json", ".receiver
 TS_NET = ipaddress.ip_network("100.64.0.0/10")
 
 
+class Problem(Exception):
+    """Fixed messages for the app. Never include remote error bodies."""
+
+
+async def run_blocking(fn, *args, **kwargs):
+    """Do not release a job's directories while a cancelled thread still writes."""
+    task = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
 def tail_ip(value):
     if ipaddress.IPv4Address(value) not in TS_NET:
         raise ValueError("Keine Tailscale-IPv4")

@@ -6,9 +6,10 @@ from contextlib import asynccontextmanager
 
 from aiohttp import ClientSession, ClientTimeout
 
-
-class Problem(Exception):
-    """Fixed messages for the app. Never include remote error bodies."""
+if __package__:
+    from .common import Problem
+else:
+    from common import Problem
 
 
 def configurations(state):
@@ -73,7 +74,7 @@ class Dashboard:
             return port
 
     @asynccontextmanager
-    async def snapshot(self):
+    async def _snapshot(self):
         try:
             async with ClientSession(timeout=ClientTimeout(total=10)) as client:
                 if self.port is None:
@@ -100,16 +101,21 @@ class Dashboard:
             raise Problem("Lokale ESPHome-API nicht erreichbar. App und Version prüfen.") from exc
 
     async def devices(self):
-        async with self.snapshot() as (_, state):
+        async with self._snapshot() as (_, state):
             return configurations(state)
 
     async def check(self, name):
-        async with self.snapshot() as (_, state):
+        async with self._snapshot() as (_, state):
             target(state)
             if name not in configurations(state):
                 raise Problem("Bitte eine gültige YAML-Datei aus der Geräteliste auswählen.")
 
-    async def compile(self, ws, state, name):
+    async def request_compile(self, name):
+        """Return None only before sending. Any ambiguous submission is final."""
+        async with self._snapshot() as (ws, state):
+            return await self._submit(ws, state, name)
+
+    async def _submit(self, ws, state, name):
         peer = target(state)
         if name not in configurations(state):
             raise Problem("Gerät nicht mehr verfügbar.")
@@ -119,14 +125,19 @@ class Dashboard:
                for job in state.get("firmware_jobs", []) if job.get("configuration") == name):
             raise Problem("Dieses Gerät hat bereits einen aktiven Auftrag.")
         # Send once only. Never retry a submission with ambiguous outcome.
-        await ws.send_json({"command":"firmware/compile", "message_id":"c",
-                            "args":{"configuration": name}})
-        async with asyncio.timeout(15):
-            while True:
-                answer = await ws.receive_json()
-                if answer.get("message_id") != "c":
-                    continue
-                job = answer.get("result") or {}
-                if answer.get("error_code") or not job_id(job):
-                    raise Problem("Build nicht bestätigt. Auftrag im Device Builder prüfen.")
-                return job_id(job)
+        try:
+            await ws.send_json({"command":"firmware/compile", "message_id":"c",
+                                "args":{"configuration": name}})
+            async with asyncio.timeout(15):
+                while True:
+                    answer = await ws.receive_json()
+                    if answer.get("message_id") != "c":
+                        continue
+                    job = answer.get("result") or {}
+                    if answer.get("error_code") or not job_id(job):
+                        raise Problem("Build nicht bestätigt. Auftrag im Device Builder prüfen.")
+                    return job_id(job)
+        except Problem:
+            raise
+        except Exception as exc:
+            raise Problem("Build nicht bestätigt. Auftrag im Device Builder prüfen.") from exc

@@ -6,8 +6,10 @@ import sys
 import subprocess
 
 if __package__:
+    from .command import ESPHomeCommand
     from . import common as c, transfer as t
 else:
+    from command import ESPHomeCommand
     import common as c
     import transfer as t
 
@@ -18,7 +20,7 @@ async def compile_remote(config, log=print):
     if scoped and Path(scoped) != t.ROOT.parent:
         subdir = str(Path(scoped).absolute().relative_to(t.ROOT))
     path, source, data = t.project(str(config.relative_to(t.ROOT)), subdir)
-    blob = await asyncio.to_thread(t.pack, t.ROOT / source, shared=source == data)
+    blob = await c.run_blocking(t.pack, t.ROOT / source, shared=source == data)
     reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
     try:
         log("GitHub Actions · Fordere Build an …")
@@ -43,7 +45,7 @@ async def compile_remote(config, log=print):
                 log("GitHub Actions · Kompilierung fehlgeschlagen.")
                 return 1
             result = await t.read_blob(reader, msg["size"])
-            await asyncio.to_thread(t.extract, result, t.ROOT / data, outputs=True)
+            await c.run_blocking(t.FirmwareStore(t.ROOT / data).publish, result)
             log("GitHub Actions · Firmware im lokalen Buildserver bereit.")
             return 0
     finally:
@@ -51,8 +53,11 @@ async def compile_remote(config, log=print):
         await writer.wait_closed()
 
 
-async def clean_remote(config=None, log=print):
-    if config is None:
+CLEAN_ALL = object()
+
+
+async def clean_remote(config, log=print):
+    if config is CLEAN_ALL:
         request = {"command": "clean-all"}
     else:
         path, _, _ = t.project(str(config.relative_to(t.ROOT)))
@@ -72,19 +77,22 @@ async def clean_remote(config=None, log=print):
 
 
 def mirror_clean(argv):
-    # This process has no receiver hooks installed. Run the exact native
-    # command once, even when the network is down or cleanup fails remotely.
+    command = ESPHomeCommand.parse(argv)
+    if command is None or command.action not in ("clean", "clean-all"):
+        print("Cache unverändert. Kein eindeutiger ESPHome-Clean.")
+        return 1
+    # Keep the native clean, including its venv, even if remote cleanup fails.
     local = subprocess.run(argv, check=False).returncode
-    verb = "clean-all" if "clean-all" in argv else "clean"
-    args = argv[argv.index(verb) + 1:]
-    paths = [Path(arg).absolute() for arg in args if arg.lower().endswith((".yaml", ".yml"))]
-    if not paths:
-        # Only an unambiguous whole-receiver reset may affect all YAMLs.
-        operands = [Path(arg).absolute() for arg in args if not arg.startswith("-")]
-        if verb != "clean-all" or any(p != t.ROOT.parent.parent for p in operands):
-            print("Cache unverändert. Kein eindeutiger Gerätepfad für Clean.")
+    if command.action == "clean-all":
+        paths = (CLEAN_ALL,)
+    else:
+        paths = command.paths
+        try:
+            for path in paths:
+                t.project(str(path.relative_to(t.ROOT)))
+        except ValueError:
+            print("Cache unverändert. Ungültiger Gerätepfad für Clean.")
             return 1
-        paths = [None]
     failed = bool(local)
     for path in paths:
         try:
@@ -99,15 +107,14 @@ def mirror_clean(argv):
 def main(args):
     if args[:1] == ["--mirror-clean"]:
         return mirror_clean(args[1:])
-    if "--version-mismatch" in args:
+    if args == ["--version-mismatch"]:
         print("ESPHome-Versionen von Device Builder, Brücke und Workflow angleichen.")
         return 1
-    configs = [Path(arg).absolute() for arg in args if arg.lower().endswith((".yaml", ".yml"))]
-    if len(configs) != 1 or "compile" not in args or "--only-generate" in args:
+    if len(args) != 2 or args[0] != "--compile":
         print("Diese Brücke unterstützt jeweils einen vollständigen Firmware-Build.")
         return 1
     try:
-        return asyncio.run(compile_remote(configs[0], lambda line: print(line, flush=True)))
+        return asyncio.run(compile_remote(Path(args[1]).absolute(), lambda line: print(line, flush=True)))
     except Exception as exc:
         print(f"GitHub Actions · Keine Firmware übernommen ({type(exc).__name__}). "
               "Add-on, Versionsgleichheit und Projektpfad prüfen.")

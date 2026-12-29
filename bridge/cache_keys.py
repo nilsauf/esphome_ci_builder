@@ -1,4 +1,5 @@
 """Private per-installation, per-project cache identities. No filenames on GitHub."""
+from dataclasses import dataclass, field
 import hashlib
 import hmac
 import json
@@ -12,13 +13,41 @@ PROTOCOL = 4
 INSTALL = r"esp-v3-[0-9a-f]{24}-"
 FILE = INSTALL + r"[0-9a-f]{64}-"
 NAMESPACE = FILE + r"[0-9a-f]{32}"
-ENTRY = NAMESPACE + r"-[0-9a-f]{64}-(?:objects|tools)-[0-9]+-[0-9]+-[0-9a-f]{16}"
+GROUP_PREFIX = NAMESPACE + r"-[0-9a-f]{64}-(?:objects|tools)-"
+ENTRY = GROUP_PREFIX + r"[0-9]+-[0-9]+-[0-9a-f]{16}"
 
 
 def file_id(path):
     # The validated receiver-relative path includes the sending dashboard,
     # project and YAML path. Never bind a warm cache to the file contents.
     return hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class CacheIdentity:
+    file: str
+    namespace: str
+    key: bytes = field(repr=False)
+
+    @classmethod
+    def from_request(cls, msg, enabled):
+        digest = msg["file"]
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise ValueError("Invalid YAML identifier")
+        if not enabled:
+            return cls(digest, digest, b"")
+        namespace = msg["namespace"]
+        if (not re.fullmatch(NAMESPACE, namespace)
+                or namespace.split("-")[-2] != digest
+                or not re.fullmatch("[0-9a-f]{64}", msg["cache_key"])):
+            raise ValueError("Invalid cache identity")
+        return cls(digest, namespace, bytes.fromhex(msg["cache_key"]))
+
+    def prefix(self, scope, kind):
+        prefix = f"{self.namespace}-{scope}-{kind}-"
+        if not re.fullmatch(GROUP_PREFIX, prefix):
+            raise ValueError("Invalid cache group")
+        return prefix
 
 
 class Registry:
