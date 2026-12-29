@@ -1,6 +1,6 @@
 'use strict';
 // Use the exact bundled JavaScript from the pinned actions/cache checkout.
-// The runner can switch YAMLs while the same workflow step is still running.
+// The encrypted project supplies the YAML-specific cache key at runtime.
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, AsyncMock
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from bridge import remote, app
+from bridge import github_api, app
 from bridge.dashboard import Dashboard, Problem, configurations, target
 
 NAME = "living-room.yaml"
@@ -25,7 +25,7 @@ class Options(unittest.TestCase):
     def test_allowed_urls(self):
         for raw in ["user/repo", "https://github.com/user/repo",
                     "https://github.com/user/repo.git", " https://github.com/user/repo/ "]:
-            self.assertEqual(remote.parse_repository(raw), "user/repo")
+            self.assertEqual(github_api.parse_repository(raw), "user/repo")
         b = app.Bridge({"repository": "https://github.com/user/repo.git",
                         "github_token":"secret-test"})
         self.assertEqual(b.status()["repo"],"user/repo")
@@ -35,7 +35,7 @@ class Options(unittest.TestCase):
         for invalid in ("http://github.com/x/y", "https://github.com.evil.example/a/b",
                         "https://token@github.com/u/r", "https://github.com/u/r?token=test",
                         "https://github.com/u/..", "u/.git", "a/b/c", "x/y#test"):
-            self.assertEqual(remote.parse_repository(invalid), "")
+            self.assertEqual(github_api.parse_repository(invalid), "")
 
     def test_cache_secret_persistence(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(app, "IDENTITY", Path(tmp)/"id"):
@@ -112,16 +112,16 @@ class Api(unittest.IsolatedAsyncioTestCase):
         b.dashboard.check = AsyncMock(side_effect=Problem("missing device"))
         b.remote.github = AsyncMock()
         with patch.object(app, "IDENTITY", Path(__file__)):
-            b.builds.prewarm("not-a-device.yaml")
+            b.builds.request("not-a-device.yaml")
             await b.builds.wait()
-            self.assertEqual(b.status()["message"], "missing device")
+            self.assertEqual(b.status()["result"], "missing device")
         b.remote.github.assert_not_awaited()
 
     async def test_disabled_cache(self):
         b = app.Bridge({"cache_enabled":False})
-        b.remote.github = AsyncMock(side_effect=[{"private":True,"default_branch":"master"},
-                                         {"workflow_run_id":100}])
-        await b.remote.dispatch("100.64.0.1")
+        b.remote.github = AsyncMock(return_value={"workflow_run_id":100})
+        draft = github_api.Draft(b.remote.api, 42, "esp-build-" + "0"*32)
+        await b.remote.dispatch("master", draft, "a"*64)
         self.assertFalse(b.remote.github.await_args.args[2]["inputs"]["use_cache"])
         self.assertEqual(b.remote.github.await_args.args[2]["ref"],"master")
 
@@ -129,5 +129,5 @@ class Api(unittest.IsolatedAsyncioTestCase):
         b = app.Bridge({})
         b.remote.github = AsyncMock(return_value={"private": False})
         with self.assertRaises(Problem):
-            await b.remote.dispatch("100.64.0.1")
+            await b.remote.compile({}, b"payload", AsyncMock(), AsyncMock())
         b.remote.github.assert_awaited_once_with("GET", "")

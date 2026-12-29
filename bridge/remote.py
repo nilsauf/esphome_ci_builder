@@ -1,113 +1,47 @@
-"""GitHub workflow and authenticated Tailscale connection to its runner."""
+"""One private GitHub Actions run and one temporary draft per compiler call."""
 import asyncio
-from contextlib import asynccontextmanager, suppress
 import json
 from pathlib import Path
 import re
 from urllib.parse import urlencode
 
-from aiohttp import ClientSession, ClientTimeout
-
 if __package__:
-    from . import common as c, cache_keys as keys
+    from . import cache_keys as keys, exchange as x
     from .common import Problem
+    from .github_api import Draft, GitHub, positive
 else:
-    import common as c
     import cache_keys as keys
+    import exchange as x
     from common import Problem
+    from github_api import Draft, GitHub, positive
 
 IMAGE = "ghcr.io/esphome/esphome:2026.12.2"
-SOCKET = "/run/esp-tailscaled.sock"
-TS = ("tailscale", "--socket=" + SOCKET)
-PIPE, QUIET = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
+WORKFLOW = "workflows/esphome-remote.yml"
+STATUS_INTERVAL = 20
+START_TIMEOUT = 600
+BUILD_TIMEOUT = 1800
 
 
-def parse_repository(value):
-    """Never use the input as the token destination. Keep the GitHub API host fixed."""
-    match = re.fullmatch(r"(?:(?i:https://github[.]com)/)?"
-                         r"([a-zA-Z0-9-]+)/([a-zA-Z0-9_.-]+)/?", value.strip())
-    if not match:
-        return ""
-    owner, repo = match.groups()
-    repo = repo.removesuffix(".git")
-    return f"{owner}/{repo}" if repo not in ("", ".", "..") else ""
-
-
-async def terminate(proc):
-    if proc.returncode is None:
-        with suppress(ProcessLookupError):
-            proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), 3)
-        except TimeoutError:
-            with suppress(ProcessLookupError):
-                proc.kill()
-            await proc.wait()
-
-
-async def ts(*args, timeout=12):
-    proc = await asyncio.create_subprocess_exec(*TS, *args, stdout=PIPE, stderr=QUIET)
+async def recorded(operation):
+    """Let an in-flight POST record its ID before cancellation can clean up."""
+    task = asyncio.create_task(operation)
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
-        if proc.returncode:
-            raise Problem("Tailscale fehlgeschlagen. Schlüssel, Tag und Gerätefreigabe prüfen.")
-        return out
-    finally:
-        await terminate(proc)
-
-
-@asynccontextmanager
-async def netcat(ip, port):
-    proc = await asyncio.create_subprocess_exec(
-        *TS, "nc", c.tail_ip(ip), str(port), stdin=PIPE, stdout=PIPE, stderr=QUIET,
-        limit=c.MAX_LINE)
-    try:
-        yield proc.stdout, proc.stdin
-    finally:
-        proc.stdin.close()
-        await terminate(proc)
-
-
-async def start_tailnet(authkey):
-    for _ in range(50):
-        if Path(SOCKET).is_socket():
-            break
-        await asyncio.sleep(.2)
-    keyfile = Path("/run/esp-auth")
-    extra = []
-    try:
-        if authkey:
-            keyfile.write_text(authkey)
-            extra.append("--auth-key=file:" + str(keyfile))
-        await ts("up", "--hostname=esp-ha-bridge", "--accept-dns=false",
-                 "--accept-routes=false", "--shields-up", "--timeout=35s",
-                 *extra, timeout=40)
-    finally:
-        keyfile.unlink(missing_ok=True)
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.gather(task, return_exceptions=True)
+        raise
 
 
 class Remote:
-    def __init__(self, options):
-        self.repo = parse_repository(options.get("repository") or "")
+    def __init__(self, options, data=Path("/data")):
+        self.api = GitHub(options.get("repository") or "", options.get("github_token") or "")
+        self.repo = self.api.repo
         self.cache_enabled = options.get("cache_enabled", True)
-        self.token = (options.get("github_token") or "").strip()
-        self.key = options.get("tailscale_authkey") or ""
-        self.online = False
+        self._data = data
+        self.warning = ""
 
     async def github(self, method, path, body=None):
-        if not self.repo or not self.token:
-            raise Problem("GitHub-URL und API-Token in der Konfiguration eintragen.")
-        headers = {"Authorization": "Bearer " + self.token,
-                   "Accept": "application/vnd.github+json",
-                   "X-GitHub-Api-Version": "2026-03-10"}
-        async with ClientSession(headers=headers, timeout=ClientTimeout(total=18)) as http:
-            url = f"https://api.github.com/repos/{self.repo}"
-            if path:
-                url += f"/actions/{path}"
-            async with http.request(method, url, json=body, allow_redirects=False) as resp:
-                if resp.status not in (200, 202, 204):
-                    raise Problem(f"GitHub HTTP {resp.status}. Repo, Standardbranch, Workflow und Token prüfen.")
-                return await resp.json() if resp.status == 200 else {}
+        return await self.api.api(method, "actions/" + path if path else "", body)
 
     async def branch(self):
         meta = await self.github("GET", "")
@@ -117,15 +51,20 @@ class Remote:
             raise Problem("GitHub meldet keinen Standardbranch.")
         return meta["default_branch"]
 
-    async def dispatch(self, ip):
-        branch = await self.branch()
-        inputs = {"bridge_ip": c.tail_ip(ip), "use_cache": self.cache_enabled}
-        data = await self.github("POST", "workflows/esphome-remote.yml/dispatches",
-                                 {"ref": branch, "inputs": inputs})
-        rid = data.get("workflow_run_id")
-        if type(rid) is not int or rid <= 0:
-            raise Problem("GitHub hat keine Lauf-ID geliefert. Vor neuem Start Actions prüfen.")
-        return rid
+    async def check(self):
+        await self.branch()
+        workflow = await self.github("GET", WORKFLOW)
+        if workflow.get("state") != "active":
+            return "Workflow deaktiviert"
+        await self.api.api("GET", "releases?per_page=1")
+        return "Privates Repo und aktiver Workflow gefunden. Schreibrechte beim Build prüfen."
+
+    async def dispatch(self, branch, draft, public):
+        inputs = {"release_id": str(draft.number), "channel": draft.name,
+                  "bridge_public": public, "use_cache": self.cache_enabled}
+        response = await self.github("POST", WORKFLOW + "/dispatches",
+                                     {"ref": branch, "inputs": inputs})
+        return positive(response.get("workflow_run_id"))
 
     async def purge(self, prefix):
         branch = await self.branch()
@@ -153,89 +92,123 @@ class Remote:
             await self.github("DELETE", f"caches/{cid}")
         return len(ids)
 
-    async def address(self):
-        if not self.repo or not self.token:
-            raise Problem("GitHub-URL und API-Token in der Konfiguration eintragen.")
-        if not self.online:
-            await start_tailnet(self.key.strip())
-            self.online = True
-        status = json.loads(await ts("status", "--json"))
-        if status["BackendState"] != "Running":
-            self.online = False
-            raise Problem("Tailscale noch nicht verbunden. Anmeldung prüfen.")
-        return c.node_ip(status["Self"])
+    def _record(self, draft):
+        return self._data / (draft.name + ".pending")
 
-    async def cancel(self, run_id):
-        await self.github("POST", f"runs/{run_id}/cancel")
+    async def _remove(self, draft):
+        try:
+            await draft.remove()
+            self._record(draft).unlink(missing_ok=True)
+        except Exception:
+            self.warning = "Verschlüsselter Release-Entwurf blieb bestehen. GitHub-Releases prüfen."
 
-    async def check(self):
-        await self.branch()
-        workflow = await self.github("GET", "workflows/esphome-remote.yml")
-        return ("Privates Repo und aktiver Workflow gefunden"
-                if workflow.get("state") == "active" else "Workflow deaktiviert")
+    async def cleanup(self):
+        """Retry only known, still unpublished drafts in the same private repository."""
+        self.warning = ""
+        for record in self._data.glob("esp-build-*.pending"):
+            try:
+                meta = json.loads(record.read_text())
+                if meta["repo"] == self.repo:
+                    await self._remove(Draft(self.api, meta["id"], record.stem))
+            except Exception:
+                self.warning = "Verbliebene Build-Entwürfe in GitHub prüfen."
 
-    @asynccontextmanager
-    async def connect(self, run_id):
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 480
+    async def compile(self, meta, blob, progress, log):
+        branch = await self.branch()
+        await self.cleanup()
+        pair = x.KeyPair()
+        draft = run = None
+        received = False
+
+        async def create():
+            nonlocal draft
+            draft = await Draft.create(self.api, branch)
+            self._record(draft).write_text(json.dumps({"repo": self.repo, "id": draft.number}))
+
+        async def start():
+            nonlocal run
+            run = await self.dispatch(branch, draft, pair.public)
+
+        try:
+            await recorded(create())
+            await recorded(start())
+            await progress("Warte auf GitHub Actions …", run=run)
+            async with asyncio.timeout(START_TIMEOUT):
+                link = await self._connect(draft, run, pair)
+            await progress("Übertrage verschlüsseltes Projekt …", ready=True)
+            async with asyncio.timeout(BUILD_TIMEOUT):
+                await link.put(x.PROJECT, x.encode(meta, blob))
+                await progress("Runner bereitet den Build vor …")
+                result = await self._receive(link, run, progress, log)
+                received = True
+                return result
+        except TimeoutError as exc:
+            raise Problem("Zeitlimit für GitHub-Build erreicht.") from exc
+        finally:
+            if run and not received:
+                try:
+                    await self.github("POST", f"runs/{run}/cancel")
+                except Exception:
+                    self.warning = "Abbruch nicht bestätigt. GitHub-Lauf prüfen."
+            if draft:
+                await self._remove(draft)
+
+    async def _poll(self, draft, run):
+        """List only this job's assets. Allow one last poll after completion."""
+        finished = False
         next_check = 0
-        while loop.time() < deadline:
-            if loop.time() >= next_check:
-                run = await self.github("GET", f"runs/{run_id}")
-                if run.get("status") == "completed":
-                    raise Problem("Workflow beendet. Details im verlinkten GitHub-Lauf prüfen.")
-                next_check = loop.time() + 12
-            ip = c.find_runner(json.loads(await ts("status", "--json")), run_id)
-            if ip:
-                async with netcat(ip, c.CONTROL) as (r, w):
-                    try:
-                        hello = await c.receive(r, 7)
-                    except (TimeoutError, OSError):
-                        pass
-                    else:
-                        if hello != {"run_id": run_id, "protocol": keys.PROTOCOL, "image": IMAGE}:
-                            raise Problem("Lauf-ID, Protokoll oder ESPHome-Image passt nicht.")
-                        await c.send(w, {"protocol": keys.PROTOCOL, "cache": self.cache_enabled})
-                        response = await c.receive(r, 60)
-                        if response.get("event") != "ready":
-                            raise Problem("Compiler meldet sich nicht bereit.")
-                        yield Runner(ip, r, w, min(1500, int(response["seconds"])))
-                        return
-            await asyncio.sleep(3)
-        raise Problem("Kein erreichbarer Runner. Warteschlange, Tailscale-Tags und Grants prüfen.")
+        while True:
+            yield await draft.assets()
+            if finished:
+                raise Problem("GitHub-Lauf ohne vollständiges Ergebnis beendet. Workflow prüfen.")
+            now = asyncio.get_running_loop().time()
+            if now >= next_check:
+                status = await self.github("GET", f"runs/{run}")
+                if status.get("run_attempt", 1) != 1:
+                    raise Problem("Erneut gestarteter Workflow. Build in ESPHome neu anfordern.")
+                finished = status.get("status") == "completed"
+                next_check = now + STATUS_INTERVAL
+            await asyncio.sleep(x.POLL)
 
+    async def _connect(self, draft, run, pair):
+        name = f"hello-{run}.json"
+        async for files in self._poll(draft, run):
+            if name in files:
+                info = json.loads(await draft.get(files[name], 2048, from_runner=True))
+                if (info.get("run") != run or info.get("protocol") != x.PROTOCOL
+                        or info.get("image") != IMAGE or info.get("cache") is not self.cache_enabled):
+                    raise Problem("Lauf-ID, Protokoll, Cache oder ESPHome-Image passt nicht.")
+                return pair.connect(info["public"], draft, run, IMAGE, self.cache_enabled)
 
-class Runner:
-    """A verified control channel and its per-job data channels."""
-
-    def __init__(self, ip, reader, writer, seconds):
-        self._ip = ip
-        self._reader = reader
-        self._writer = writer
-        self.seconds = seconds
-
-    async def wait(self):
-        msg = await c.receive(self._reader, 2650)
-        if msg.get("event") != "end":
-            raise Problem("Unerwartete Antwort des Runners.")
-        return "Zeitlimit erreicht" if msg.get("timeout") else "Sitzung beendet"
-
-    async def stop(self, save):
-        await c.send(self._writer, {"command": "stop", "save": save})
-
-    async def clear(self, prefix):
-        async with netcat(self._ip, c.PEER) as (r, w):
-            await c.send(w, {"command": "clean", "prefix": prefix})
-            if await c.receive(r, 1200) != {"event": "cleaned"}:
-                raise Problem("Cache-Löschung auf dem Runner nicht bestätigt.")
-
-    async def compile(self, path, identity, reader, writer, prepared):
-        async with netcat(self._ip, c.PEER) as (r, w):
-            await c.send(w, {"command": "prepare", "file": keys.file_id(path), **identity})
-            await c.send(writer, {"event": "log", "line": "GitHub Actions · Bereite Build für diese YAML vor …"})
-            response = await c.receive(r, 1500)
-            if response.get("event") != "prepared":
-                raise Problem("Runner konnte den YAML-Cache nicht vorbereiten.")
-            cache = prepared(response.get("cache"))
-            await c.send(writer, {"event": "log", "line": "GitHub Actions · Cache " + cache})
-            await c.relay(reader, writer, r, w)
+    async def _receive(self, link, run, progress, log):
+        index = 0
+        missing = started = False
+        async for files in self._poll(link.draft, run):
+            # The runner uploads in order, but a failed upload leaves a gap.
+            for name in sorted(files):
+                match = re.fullmatch(r"log-([0-9]{4})[.]enc", name)
+                if not match or int(match[1]) < index:
+                    continue
+                number = int(match[1])
+                missing |= number != index
+                index = number + 1
+                try:
+                    header, raw = x.decode(await link.read(files, name))
+                except (Problem, ValueError):
+                    missing = True
+                    continue
+                if not started:
+                    await progress("GitHub kompiliert …", hits=header.get("hits"))
+                    started = True
+                for line in raw.decode("utf-8", "replace").splitlines():
+                    for offset in range(0, max(1, len(line)), 12000):
+                        await log(line[offset:offset+12000])
+            if x.RESULT in files:
+                header, firmware = x.decode(await link.read(files, x.RESULT))
+                if missing or header.get("logs") != index or header.get("truncated"):
+                    await log("GitHub Actions · Ein Teil der Compiler-Ausgabe fehlt.")
+                if header.get("rc") != 0:
+                    return None
+                if not firmware:
+                    raise Problem("GitHub lieferte keine Firmware.")
+                return firmware

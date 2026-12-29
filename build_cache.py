@@ -171,7 +171,7 @@ def action(mode, prefix, archive):
     node = os.environ["ESP_ACTION_NODE"]
     run = int(os.environ["GITHUB_RUN_ID"])
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
-    # GitHub keys are immutable. A -> B -> A in one run needs two A keys.
+    # GitHub keys are immutable. Give each saved archive a fresh suffix.
     key = f"{prefix}{run}-{attempt}-{secrets.token_hex(8)}"
     proc = subprocess.run([node, ".github/actions/remote/cache.cjs", mode, str(archive),
                            key, prefix], timeout=480, check=False)

@@ -1,6 +1,6 @@
 name: ESPHome GitHub Bridge
 slug: esphome_gha_bridge
-version: "0.5.1"
+version: "0.6.0"
 description: "ESPHome über GitHub Actions mit verschlüsseltem Build-Cache kompilieren."
 arch:
   - aarch64
@@ -19,15 +19,10 @@ options:
   github_token: ""
   cache_enabled: true
   listen_lan: true
-  auto_stop: true
-  idle_seconds: 60
   esphome_slug: "5c53de3b_esphome"
 schema:
   repository: "str?"
   github_token: "password?"
-  tailscale_authkey: "password?"
   cache_enabled: bool
   listen_lan: bool
-  auto_stop: bool
-  idle_seconds: int(15,900)
   esphome_slug: str

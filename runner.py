@@ -1,45 +1,25 @@
-"""GitHub-hosted end. All external listeners bind exclusively to the tailnet IP."""
+"""One isolated compile per GitHub Actions runner. No listening sockets."""
 import asyncio
+from contextlib import suppress
 import json
 import os
+from pathlib import Path
 import secrets
+import subprocess
 import sys
 import tempfile
-import subprocess
 import time
-import build_cache
-from bridge import transfer as t, cache_keys as keys
-from contextlib import suppress
-from pathlib import Path
 
-from bridge.common import CONTROL, MAX_LINE, PEER, node_ip, receive, run_blocking, send, tail_ip
+import build_cache
+from bridge import cache_keys as keys, exchange as x, transfer as t
+from bridge.common import Problem, run_blocking
+from bridge.github_api import Draft, GitHub, positive
 
 LIMIT = 25 * 60
 
 
 class StartupError(Exception):
     """Fixed diagnostic with no data from ESPHome's private console."""
-
-
-def check_peer(status, bridge_ip):
-    remote = tail_ip(bridge_ip)
-    if not any(remote in (p.get("TailscaleIPs") or [])
-               and "tag:esp-ha" in (p.get("Tags") or [])
-               for p in (status.get("Peer") or {}).values()):
-        raise ValueError("HA-Knoten mit tag:esp-ha fehlt im Tailnet")
-    return node_ip(status["Self"])
-
-
-async def addresses():
-    for _ in range(12):
-        proc = await asyncio.create_subprocess_exec(
-            "tailscale", "status", "--json", stdout=asyncio.subprocess.PIPE)
-        out, _ = await proc.communicate()
-        if not proc.returncode:
-            with suppress(ValueError, KeyError, StopIteration):
-                return check_peer(json.loads(out), os.environ["BRIDGE_IP"])
-        await asyncio.sleep(2)
-    raise StartupError("HA-Knoten oder Tailscale-IPv4 fehlt. Tags und Grants prüfen.")
 
 
 def compile_args(name, build, path, subdir=None):
@@ -57,17 +37,61 @@ def compile_args(name, build, path, subdir=None):
             "compile", str(t.ROOT / config)]
 
 
-async def docker_compile(build, path, writer, subdir):
+class Logs:
+    """Bounded compiler output. Only encrypted batches leave the runner."""
+    def __init__(self, link, hits):
+        self.link = link
+        self.hits = hits
+        self.buffer = bytearray()
+        self.count = 0
+        self.truncated = False
+        self.done = asyncio.Event()
+
+    def write(self, line):
+        if len(self.buffer) + len(line) > x.LOG_LIMIT:
+            self.truncated = True
+        else:
+            self.buffer.extend(line)
+
+    async def flush(self):
+        if self.buffer or not self.count:
+            data = bytes(self.buffer)
+            self.buffer.clear()
+            name = f"log-{self.count:04d}.enc"
+            # A POST may have succeeded despite a lost reply. Never reuse its name.
+            self.count += 1
+            try:
+                await self.link.put(name, x.encode({"hits": self.hits}, data))
+            except Problem:
+                self.truncated = True
+
+    async def pump(self):
+        while not self.done.is_set():
+            try:
+                await asyncio.wait_for(self.done.wait(), x.LOG_INTERVAL)
+            except TimeoutError:
+                pass
+            await self.flush()
+        await self.flush()
+
+    async def compile(self, build, path, data):
+        self.write(b"ESPHome compile\n")
+        pump = asyncio.create_task(self.pump())
+        try:
+            return await docker_compile(build, path, self, data)
+        finally:
+            self.done.set()
+            await pump
+
+
+async def docker_compile(build, path, logs, subdir):
     name = "esphome-" + secrets.token_hex(6)
     proc = await asyncio.create_subprocess_exec(
         *compile_args(name, build, path, subdir), stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT, limit=1024*1024)
     try:
-        # Send compiler output only to the requesting Device Builder.
         while line := await proc.stdout.readline():
-            for i in range(0, len(line), 15000):
-                await send(writer, {"event": "log",
-                                    "line": line[i:i+15000].decode("utf-8", "replace").rstrip()})
+            logs.write(line)
         return await proc.wait()
     finally:
         if proc.returncode is None:
@@ -81,98 +105,48 @@ async def docker_compile(build, path, writer, subdir):
             await proc.wait()
 
 
-async def compile_job(reader, writer, build, expected):
-    await send(writer, {"event": "send"})
-    msg = await receive(reader)
-    config, source, data = t.project(msg["path"], msg["data"])
-    if keys.file_id(config) != expected:
-        raise ValueError("Mismatched YAML")
-    blob = await t.read_blob(reader, msg["size"])
-    builds = build.directory / t.ROOT.relative_to("/config")
-    await run_blocking(t.extract, blob, builds / source)
-    if not (builds / config).is_file():
-        raise ValueError("No config")
-    compile_task = asyncio.create_task(docker_compile(build, str(config), writer, str(data)))
-    disconnect = asyncio.create_task(reader.read(1))
-    try:
-        done, _ = await asyncio.wait([compile_task, disconnect],
-                                     return_when=asyncio.FIRST_COMPLETED)
-        if disconnect in done:
-            return False
-        if compile_task.result() != 0:
-            await send(writer, {"event": "result", "rc": 1})
-            return False
-        result = await run_blocking(t.pack, builds / data, outputs=True)
-        await send(writer, {"event": "result", "rc": 0, "size": len(result)})
-        writer.write(result)
-        await asyncio.wait_for(writer.drain(), 180)
-        return True
-    finally:
-        for task in (compile_task, disconnect):
-            task.cancel()
-        await asyncio.gather(compile_task, disconnect, return_exceptions=True)
+async def compile_job(link, cache, meta, blob):
+    config, source, data = t.project(meta["path"], meta["data"])
+    if keys.file_id(config) != meta["file"]:
+        raise Problem("YAML-Zuordnung stimmt nicht.")
+    async with cache.for_build(meta) as build:
+        builds = build.directory / t.ROOT.relative_to("/config")
+        await run_blocking(t.extract, blob, builds / source)
+        if not (builds / config).is_file():
+            raise Problem("Keine Konfiguration.")
+        logs = Logs(link, build.hits)
+        rc = await logs.compile(build, str(config), str(data))
+        result = b"" if rc else await run_blocking(t.pack, builds / data, outputs=True)
+        header = {"rc": rc, "logs": logs.count, "truncated": logs.truncated}
+        await link.put(x.RESULT, x.encode(header, result))
+        if rc == 0:
+            build.commit()
+        return rc
 
 
-async def session(local, remote, reader, writer):
-    await send(writer, {"run_id": int(os.environ["GITHUB_RUN_ID"]), "protocol": keys.PROTOCOL,
-                        "image": os.environ["BASE_ESP_IMAGE"]})
-    enabled = os.getenv("USE_CACHE") == "true"
-    if await receive(reader) != {"protocol": keys.PROTOCOL, "cache": enabled}:
-        raise ValueError("Incompatible bridge")
+async def run_build(api, release_id, name, bridge_public, run, image, enabled):
+    draft = await Draft(api, release_id, name).open()
+    pair = x.KeyPair()
+    link = pair.connect(bridge_public, draft, run, image, enabled)
+    hello = {"run": run, "protocol": x.PROTOCOL, "image": image,
+             "cache": enabled, "public": pair.public}
+    await draft.put(f"hello-{run}.json", json.dumps(hello).encode())
+    async with asyncio.timeout(300):
+        while x.PROJECT not in (files := await draft.assets()):
+            await asyncio.sleep(x.POLL)
+        meta, blob = x.decode(await link.read(files, x.PROJECT))
 
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        cache = build_cache.Workspace(root, enabled)
-        current = set()
-        closing = False
-
-        async def submit(r, w):
-            if closing or w.get_extra_info("peername")[0] != remote:
-                w.close()
-                return
-            task = asyncio.current_task()
-            current.add(task)
-            try:
-                cmd = await receive(r)
-                if cmd.get("command") == "clean":
-                    await cache.clear(cmd["prefix"])
-                    await send(w, {"event": "cleaned"})
-                    return
-                if cmd.get("command") != "prepare":
-                    raise ValueError("Unknown request")
-                async with cache.for_build(cmd) as build:
-                    await send(w, {"event": "prepared", "cache": build.hits})
-                    if await compile_job(r, w, build, cmd["file"]):
-                        build.commit()
-            except Exception:
-                with suppress(OSError):
-                    await send(w, {"event": "result", "rc": 1})
-            finally:
-                current.discard(task)
-                w.close()
-                with suppress(OSError):
-                    await w.wait_closed()
-
-        async with await asyncio.start_server(submit, local, PEER, limit=MAX_LINE):
-            print("Compiler bereit. Ausgabe nur im Device Builder.", flush=True)
-            await send(writer, {"event": "ready", "seconds": LIMIT})
-            try:
-                cmd = await receive(reader, LIMIT)
-                if cmd.get("command") != "stop":
-                    raise ValueError("Unexpected command")
-                closing = True
-                save = cmd.get("save") is True and not current
-                if save:
-                    await cache.close()
-                await send(writer, {"event": "end"})
-            except TimeoutError:
-                await send(writer, {"event": "end", "timeout": True})
-            finally:
-                closing = True
-                for task in current:
-                    task.cancel()
-                await asyncio.gather(*current, return_exceptions=True)
-                await cache.close(save=False)
+        cache = build_cache.Workspace(Path(tmp), enabled)
+        success = False
+        try:
+            async with asyncio.timeout(LIMIT):
+                rc = await compile_job(link, cache, meta, blob)
+                success = rc == 0
+                return rc
+        finally:
+            # Firmware is already available while the cache is being saved.
+            await cache.close(save=success)
 
 
 def benchmark():
@@ -212,37 +186,47 @@ def benchmark():
             shutil.rmtree(root)
 
 
+async def api_test(api, branch, run):
+    """Test release permissions and the actual bot identity without a device project."""
+    draft = await Draft.create(api, branch)
+    try:
+        sender, receiver = x.KeyPair(), x.KeyPair()
+        tx = sender.connect(receiver.public, draft, run, "probe", False)
+        rx = receiver.connect(sender.public, draft, run, "probe", False)
+        probe = os.urandom(65536)
+        await tx.put(x.RESULT, probe)
+        async with asyncio.timeout(90):
+            while x.RESULT not in (files := await draft.assets()):
+                await asyncio.sleep(x.POLL)
+            if await rx.read(files, x.RESULT) != probe:
+                raise StartupError("GitHub-Übertragung fehlerhaft.")
+    finally:
+        await draft.remove()
+    print("Release-Entwurf, verschlüsselte Übertragung und Löschen geprüft.")
+
+
 async def main():
     os.umask(0o077)
     if sys.argv[1:] == ["--benchmark"]:
         return benchmark()
-    local = await addresses()
-    remote = tail_ip(os.environ["BRIDGE_IP"])
-    connected = asyncio.get_running_loop().create_future()
-
-    def accept(reader, writer):
-        if connected.done() or writer.get_extra_info("peername")[0] != remote:
-            writer.close()
-            return
-        connected.set_result((reader, writer))
-
-    async with await asyncio.start_server(accept, local, CONTROL, limit=MAX_LINE):
-        print("Warte auf HA-Brücke.", flush=True)
-        reader, writer = await asyncio.wait_for(connected, 180)
-    try:
-        await session(local, remote, reader, writer)
-    finally:
-        writer.close()
+    api = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ.pop("ESP_API_TOKEN"))
+    if sys.argv[1:] == ["--api-test"]:
+        return await api_test(api, os.environ["GITHUB_REF_NAME"], int(os.environ["GITHUB_RUN_ID"]))
+    if os.environ["GITHUB_RUN_ATTEMPT"] != "1":
+        raise StartupError("Bitte einen neuen Build über ESPHome starten.")
+    return await run_build(api, positive(int(os.environ["RELEASE_ID"])),
+                           os.environ["BUILD_CHANNEL"], os.environ["BRIDGE_PUBLIC"],
+                           positive(int(os.environ["GITHUB_RUN_ID"])),
+                           os.environ["BASE_ESP_IMAGE"], os.environ["USE_CACHE"] == "true")
 
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        sys.exit(asyncio.run(main()))
     except StartupError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
     except Exception as exc:
-        # Never echo exception payloads, the raw builder banner or device data.
-        print(f"Fehler ({type(exc).__name__}). Image, Version, Tailnet und Brücke prüfen.",
-              file=sys.stderr)
+        # Never echo HTTP bodies, signed URLs, project files or compiler output.
+        print(f"Fehler ({type(exc).__name__}). Workflow, Rechte und Brücke prüfen.", file=sys.stderr)
         sys.exit(1)

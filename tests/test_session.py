@@ -1,391 +1,460 @@
-"""Loopback transport with real archives. Stub GitHub, Tailscale and Docker."""
+"""Loopback HTTP emulates GitHub. Real bridge, runner, archives and Unix protocol."""
 import asyncio
-from contextlib import asynccontextmanager, ExitStack
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import urlsplit
+
+from aiohttp import ClientSession, web
+from aiohttp.test_utils import TestServer
 
 import runner
-from bridge import remote, app, common as c, compiler, transfer as t, cache_keys as keys
-from test_bridge import STATUS, CI, RID, fixture
+from bridge import app, common as c, compiler, exchange as x, github_api as gh, remote, transfer as t
+from test_bridge import fixture
 
 
 class Sessions(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.root = root = Path(stack.enter_context(TemporaryDirectory()))
-        self.bridge = b = app.Bridge({"repository": "test/esp", "github_token": "test"})
-        self.identity = root / "identity.json"
-        c.save_new(fixture(), self.identity)
+        self.root = root = Path(stack.enter_context(TemporaryDirectory())).resolve()
         self.builds = root / "receiver"
         self.cfg = self.builds / "abcd/device/device.yaml"
         self.cfg.parent.mkdir(parents=True)
         self.cfg.write_text("test config")
         (self.cfg.parent / "secret.yaml").write_text("only this job")
         (self.cfg.parent.parent / "other-device.yaml").write_text("unrelated device")
-        # Use the same relative receiver layout without needing /config on the host.
+        self.identity = root / "identity.json"
+        c.save_new(fixture(), self.identity)
+        stack.enter_context(patch.object(app, "DATA", root))
         stack.enter_context(patch.object(app, "IDENTITY", self.identity))
         stack.enter_context(patch.object(t, "SOCK", str(root / "test.sock")))
-        stack.enter_context(patch.dict(os.environ, {
-            "GITHUB_RUN_ID": str(RID), "BASE_ESP_IMAGE": remote.IMAGE, "USE_CACHE": "true",
-            "CACHE_SCOPE": "a"*64, "RUNNER_TEMP": str(root), "GITHUB_RUN_ATTEMPT":"1"}))
-        self.warm = []
-        self.saved = {}
-        self.transfers = []
+        stack.enter_context(patch.object(x, "POLL", .025))
+        stack.enter_context(patch.object(x, "LOG_INTERVAL", .06))
+        stack.enter_context(patch.dict(os.environ, {"GITHUB_RUN_ID":"42", "CACHE_SCOPE":"a"*64,
+                                                  "RUNNER_TEMP":str(root), "GITHUB_RUN_ATTEMPT":"1"}))
+        wrapper = type("Local", (), dict(vars(t)))
+        wrapper.ROOT = self.builds
+        stack.enter_context(patch.object(compiler, "t", wrapper))
+        self.bridge = app.Bridge({"repository":"test/esp", "github_token":"local-pat"})
+        self.saved, self.releases, self.files, self.workers = {}, {}, {}, {}
+        self.calls, self.warm, self.transfers, self.cancelled, self.inputs = [], [], [], [], []
+        self.proceed, self.busy, self.sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        self.proceed.set()
+        self.fail_delete = self.fail_dispatch = self.no_runner = False
+        self.tamper = self.fail_upload = None
+        self.upload_failed = asyncio.Event()
+        self.returncode = 0
+        self.redirects = 0
+        self.image = remote.IMAGE
+        self.user = "github-actions[bot]"
+
         def transfer(mode, prefix, archive):
             self.transfers.append((mode, prefix))
             if mode == "save":
                 self.saved[prefix] = archive.read_bytes()
             elif prefix in self.saved:
                 archive.write_bytes(self.saved[prefix])
+
         stack.enter_context(patch("build_cache.action", transfer))
-        stack.enter_context(patch.object(remote, "ts", AsyncMock(return_value=json.dumps(STATUS))))
-        stack.enter_context(patch.object(remote, "start_tailnet", AsyncMock()))
-        b.remote.branch = AsyncMock(return_value="main")
-        b.remote.github = AsyncMock(side_effect=lambda method,*_:
-                             {"workflow_run_id": RID} if method == "POST"
-                             else {"status": "in_progress"})
-        self.peer = '127.0.0.1'
-        self.finished = []
-        self.calls = []
-        self.busy = asyncio.Event()
-        self.proceed = asyncio.Event()
-        self.proceed.set()
+        stack.enter_context(patch.object(runner, "docker_compile", self.fake_compile))
+        service = web.Application(client_max_size=70*1024*1024)
+        service.router.add_route("*", "/{path:.*}", self.github)
+        server = await self.enterAsyncContext(TestServer(service))
+        request = ClientSession._request
 
-        async def mock_compile(build, path, writer, subdir):
-            incoming = build.directory / t.ROOT.relative_to("/config")
-            self.assertEqual((incoming/path).read_text(), "test config")
-            self.assertTrue((incoming/path).with_name("secret.yaml").exists())
-            self.assertFalse((incoming/"abcd/other-device.yaml").exists())
-            self.assertFalse(any(build.directory.rglob("identity.json")))
-            self.calls.append(path)
-            tool = build.cache_dir / "idf/sdk"
-            self.warm.append(tool.exists())
-            if tool.exists():
-                self.assertEqual(tool.read_text(), path)
-            tool.parent.mkdir(parents=True, exist_ok=True)
-            tool.write_text(path)
-            self.busy.set()
-            await self.proceed.wait()
-            await c.send(writer, {"event": "log", "line": "build output"})
-            out = incoming / "abcd/.esphome/build/device"
-            out.mkdir(parents=True)
-            (out / "firmware.bin").write_bytes(os.urandom(320000))
-            (out / "idedata.json").write_text("{}")
-            (out / "ignore.cpp").write_text("ignored")
-            return 0
+        async def route(client, method, url, **kwargs):
+            parts = urlsplit(str(url))
+            self.assertEqual(parts.scheme, "https")
+            self.assertFalse(kwargs["allow_redirects"])
+            self.assertIn(parts.hostname, ("api.github.com", "uploads.github.com",
+                                           "release-assets.githubusercontent.com"))
+            dest = server.make_url("/" + parts.hostname + parts.path)
+            return await request(client, method, dest.with_query(parts.query), **kwargs)
 
-        stack.enter_context(patch.object(runner,"docker_compile",mock_compile))
-        async def control_session(r, w):
-            try:
-                await runner.session(self.peer, self.peer, r, w)
-            except Exception as exc:
-                self.finished.append(exc)
-            else:
-                self.finished.append(True)
-            finally:
-                w.close()
-
-        ctl = await self.enterAsyncContext(await asyncio.start_server(control_session,self.peer,0))
-        port = ctl.sockets[0].getsockname()[1]
-        free = await asyncio.start_server(lambda r,w:w.close(),self.peer,0)
-        data = free.sockets[0].getsockname()[1]
-        free.close()
-        await free.wait_closed()
-        stack.enter_context(patch.object(runner,"PEER",data))
-
-        @asynccontextmanager
-        async def netcat(ip, dest):
-            self.assertEqual(ip, CI)
-            r, w = await asyncio.open_connection(self.peer, port if dest==c.CONTROL else data)
-            try:
-                yield r,w
-            finally:
-                w.close()
-                await w.wait_closed()
-        stack.enter_context(patch.object(remote, "netcat",netcat))
+        stack.enter_context(patch.object(ClientSession, "_request", route))
         try:
-            sock = await asyncio.start_unix_server(b.builds.submit, t.SOCK)
+            sock = await asyncio.start_unix_server(self.bridge.builds.submit, t.SOCK)
         except PermissionError:
-            # Some test sandboxes allow TCP loopback only. Production is Unix-only.
-            sock = await asyncio.start_server(b.builds.submit, self.peer, 0)
+            sock = await asyncio.start_server(self.bridge.builds.submit, "127.0.0.1", 0)
+
             async def local(path, **kw):
-                self.assertEqual(path,t.SOCK)
-                return await asyncio.open_connection(self.peer, sock.sockets[0].getsockname()[1], **kw)
+                self.assertEqual(path, t.SOCK)
+                return await asyncio.open_connection("127.0.0.1", sock.sockets[0].getsockname()[1], **kw)
             stack.enter_context(patch.object(asyncio, "open_unix_connection", local))
         await self.enterAsyncContext(sock)
+        self.addAsyncCleanup(self.cleanup)
 
-    async def request(self):
-        # Compiler process normally runs in its own container namespace.
-        wrapper = type("Local",(),dict(vars(t)))
-        wrapper.ROOT = self.builds
+    async def cleanup(self):
+        await self.bridge.builds.shutdown()
+        for worker in self.workers.values():
+            if not worker.done():
+                worker.cancel()
+        await asyncio.gather(*self.workers.values(), return_exceptions=True)
+
+    async def github(self, request):
+        host, path = request.match_info["path"].split("/", 1)
+        auth = request.headers.get("Authorization")
+        if host == "release-assets.githubusercontent.com":
+            self.assertIsNone(auth)
+            self.redirects += 1
+            return web.Response(body=self.files[int(path)][1])
+        self.assertIn(auth, ("Bearer local-pat", "Bearer workflow"))
+        base = "repos/test/esp"
+        self.assertTrue(path.startswith(base))
+        route = path[len(base):].strip("/")
+        method = request.method
+        if not route:
+            return web.json_response({"private": True, "default_branch":"main"})
+        if route == "actions/workflows/esphome-remote.yml/dispatches":
+            self.assertEqual(auth, "Bearer local-pat")
+            body = await request.json()
+            self.assertEqual(body["ref"], "main")
+            args = body["inputs"]
+            self.inputs.append(args)
+            if self.fail_dispatch:
+                raise web.HTTPForbidden()
+            run = 40 + len(self.inputs)
+            if not self.no_runner:
+                self.workers[run] = asyncio.create_task(runner.run_build(
+                    gh.GitHub("test/esp", "workflow"), int(args["release_id"]), args["channel"],
+                    args["bridge_public"], run, self.image, args["use_cache"]))
+            self.sent.set()
+            return web.json_response({"workflow_run_id": run})
+        if route.startswith("actions/runs/"):
+            run = int(route.split("/")[2])
+            worker = self.workers.get(run)
+            if route.endswith("/cancel"):
+                self.cancelled.append(run)
+                if worker:
+                    worker.cancel()
+                return web.Response(status=202)
+            return web.json_response({"status":"completed" if worker and worker.done() else "in_progress"})
+        if route == "releases" and method == "POST":
+            self.assertEqual(auth, "Bearer " + getattr(self, "owner_token", "local-pat"))
+            body = await request.json()
+            self.assertIs(body["draft"], True)
+            number = len(self.inputs) + 100
+            url = f"https://uploads.github.com/{base}/releases/{number}/assets" + "{?name,label}"
+            self.releases[number] = dict(body, id=number, upload_url=url)
+            return web.json_response(self.releases[number], status=201)
+        if route.startswith("releases/assets/"):
+            self.assertEqual(request.headers["Accept"], "application/octet-stream")
+            fid = int(route.split("/")[-1])
+            if self.files[fid][0]["name"] == x.RESULT:
+                raise web.HTTPFound(location=f"https://release-assets.githubusercontent.com/{fid}?sig=ok")
+            return web.Response(body=self.files[fid][1])
+        number = int(route.split("/")[1])
+        if number not in self.releases:
+            raise web.HTTPNotFound()
+        if route.endswith("/assets"):
+            if method == "POST":
+                self.assertEqual(host, "uploads.github.com")
+                name = request.query["name"]
+                raw = await request.read()
+                fid = len(self.files)+1
+                user = self.user if auth == "Bearer workflow" else "owner"
+                row = dict(id=fid, name=name, state="uploaded", size=len(raw),
+                           uploader=dict(login=user))
+                if self.fail_upload == name:
+                    self.upload_failed.set()
+                    raise web.HTTPBadGateway()
+                if self.tamper == name:
+                    raw = raw[:-1]+bytes([raw[-1] ^ 1])
+                self.files[fid] = (row, raw, number)
+                return web.json_response(row, status=201)
+            return web.json_response([row for row, _, rel in self.files.values() if rel == number])
+        if method == "DELETE":
+            self.assertEqual(auth, "Bearer " + getattr(self, "owner_token", "local-pat"))
+            if self.fail_delete:
+                raise web.HTTPForbidden()
+            del self.releases[number]
+            return web.Response(status=204)
+        return web.json_response(self.releases[number])
+
+    async def fake_compile(self, build, path, logs, subdir):
+        incoming = build.directory / t.ROOT.relative_to("/config")
+        self.assertEqual((incoming/path).read_text(), "test config")
+        self.assertEqual((incoming/path).with_name("secret.yaml").read_text(), "only this job")
+        self.assertFalse((incoming/"abcd/other-device.yaml").exists())
+        self.assertFalse(any(build.directory.rglob("identity.json")))
+        self.calls.append(path)
+        tool = build.cache_dir / "idf/sdk"
+        self.warm.append(tool.exists())
+        if tool.exists():
+            self.assertEqual(tool.read_text(), path)
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        tool.write_text(path)
+        self.busy.set()
+        logs.write(b"private build output\n")
+        await self.proceed.wait()
+        if self.returncode:
+            tool.write_text("partial")
+            if self.returncode < 0:
+                raise RuntimeError("private error details")
+            return self.returncode
+        logs.write(b"last line\n")
+        out = incoming / subdir / "build/device"
+        out.mkdir(parents=True)
+        (out / "firmware.bin").write_bytes(b"firmware payload" + os.urandom(320000))
+        (out / "idedata.json").write_text("{}")
+        (out / "ignore.cpp").write_text("ignored")
+        return 0
+
+    async def request(self, cfg=None, logs=None):
+        output = [] if logs is None else logs
+        async with asyncio.timeout(10):
+            return await compiler.compile_remote(cfg or self.cfg, output.append)
+
+    async def wait_runner(self):
+        async with asyncio.timeout(5):
+            return await self.workers[max(self.workers)]
+
+    async def test_live_logs_and_new_runner_per_build(self):
+        self.proceed.clear()
         logs = []
-        with patch.object(compiler, "t", wrapper):
-            result = await compiler.compile_remote(self.cfg, logs.append)
-        return result, logs
+        first = asyncio.create_task(self.request(logs=logs))
+        async with asyncio.timeout(5):
+            while "private build output" not in logs:
+                await asyncio.sleep(.02)
+        self.assertFalse(first.done())
+        self.assertEqual(self.bridge.status()["links"], 1)
+        self.proceed.set()
+        self.assertEqual(await first, 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertEqual(logs.count("private build output"), 1)
+        self.assertIn("last line", logs)
+        self.assertEqual(self.redirects, 1)
+        out = self.builds / "abcd/.esphome/build/device"
+        self.assertTrue((out / "firmware.bin").read_bytes().startswith(b"firmware payload"))
+        self.assertTrue((out / "idedata.json").is_file())
+        self.assertFalse((out / "ignore.cpp").exists())
+        self.assertFalse(self.releases)
+        self.assertEqual(len(self.saved), 1)
+        self.assertEqual(await self.request(), 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertEqual(self.warm, [False, True])
+        self.assertEqual(self.bridge.status()["cache"], "Toolchains")
+        self.assertEqual(len(self.inputs), 2)
+        self.assertNotEqual(self.inputs[0]["bridge_public"], self.inputs[1]["bridge_public"])
+        self.assertNotEqual(self.inputs[0]["channel"], self.inputs[1]["channel"])
+        self.assertFalse(self.bridge.builds.busy)
+        self.assertFalse(self.releases)
+        self.assertFalse(list(self.root.glob("*.pending")))
+        uploaded = json.dumps(self.inputs).encode()+b"".join(data for _,data,_ in self.files.values())
+        for private in [b"private build output", b"firmware payload", b"only this job",
+                        b"device.yaml", b"local-pat", app.cache_secret().encode()]:
+            self.assertNotIn(private, uploaded)
 
-    async def test_autostart_reuse_cache(self):
-        async with asyncio.timeout(18):
-            b = self.bridge
-            b.remote.github.assert_not_called()
-            self.assertFalse(b.builds.active)
-            self.proceed.clear()
-            first = asyncio.create_task(self.request())
-            await self.busy.wait()
-            await asyncio.sleep(.6)
-            self.assertFalse(b.status()["stopping"])
-            self.assertEqual(b.status()["links"], 1)
-            self.proceed.set()
-            rc, logs = await first
-            self.assertEqual(rc, 0, logs)
-            self.assertIn("build output", logs)
-            device = self.builds / "abcd/.esphome/build/device"
-            self.assertEqual((device / "firmware.bin").stat().st_size,320000)
-            self.assertTrue((device / "idedata.json").exists())
-            self.assertFalse((device / "ignore.cpp").exists())
-            self.assertEqual((await self.request())[0],0)
-            self.assertEqual(len(self.calls),2)
-            self.assertEqual(b.remote.branch.await_count,1)
-            await b.builds.wait()
-            self.assertFalse(b.builds.active)
-            while not self.finished:
-                await asyncio.sleep(.03)
-            self.assertEqual(self.finished, [True])
-            self.assertEqual(len(self.saved),1)
-            self.assertEqual(self.warm,[False,True])
-            self.assertEqual((await self.request())[0],0)
-            self.assertEqual(b.status()["cache"], "Toolchains")
-            self.assertEqual(self.warm,[False,True,True])
-            self.assertEqual(b.remote.branch.await_count,2)
-            b.builds.stop()
-            await b.builds.wait()
-            while len(self.finished)<2:
-                await asyncio.sleep(.03)
-            self.assertEqual(json.loads(self.identity.read_text()),fixture())
-
-    async def test_dispatch_error(self):
-        self.bridge.remote.branch.side_effect = app.Problem("No access")
-        rc, logs = await self.request()
-        self.assertEqual(rc,1)
-        self.assertIn("No access",logs)
+    async def test_dispatch_error_removes_draft(self):
+        self.fail_dispatch = True
+        logs = []
+        self.assertEqual(await self.request(logs=logs), 1)
+        self.assertIn("403", str(logs))
         self.assertFalse(self.calls)
+        self.assertFalse(self.releases)
+        self.assertEqual(len(self.inputs), 1)
+
+    async def test_failure_does_not_replace_cache(self):
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        snapshot = self.saved.copy()
+        self.returncode = 1
+        self.assertEqual(await self.request(), 1)
+        self.assertEqual(await self.wait_runner(), 1)
+        self.assertEqual(self.saved, snapshot)
+        self.returncode = 0
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        self.assertEqual(self.warm, [False, True, True])
+
+    async def test_corrupt_firmware_never_installed(self):
+        self.tamper = x.RESULT
+        self.assertEqual(await self.request(), 1)
+        self.assertFalse((self.builds/"abcd/.esphome").exists())
+        self.assertFalse(self.releases)
+
+    async def test_corrupt_log_is_skipped_without_losing_firmware(self):
+        self.tamper = "log-0000.enc"
+        logs = []
+        self.assertEqual(await self.request(logs=logs), 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertNotIn("private build output", logs)
+        self.assertIn("Compiler-Ausgabe fehlt", str(logs))
+        self.assertFalse(self.releases)
+
+    async def test_missing_log_does_not_block_subsequent_output(self):
+        self.fail_upload = "log-0000.enc"
+        self.proceed.clear()
+        logs = []
+        job = asyncio.create_task(self.request(logs=logs))
+        await asyncio.wait_for(self.upload_failed.wait(), 5)
+        self.proceed.set()
+        self.assertEqual(await job, 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertNotIn("private build output", logs)
+        self.assertIn("last line", logs)
+        self.assertIn("Compiler-Ausgabe fehlt", str(logs))
+        self.assertFalse(self.releases)
+
+    async def test_cleanup_retries_on_next_build(self):
+        self.fail_delete = True
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        self.assertTrue(self.releases)
+        self.assertTrue(self.bridge.status()["warning"])
+        self.fail_delete = False
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        self.assertFalse(self.releases)
+        self.assertFalse(self.bridge.status()["warning"])
+
+    async def test_wrong_image(self):
+        self.image = "mismatch"
+        self.assertEqual(await self.request(), 1)
+        self.assertFalse(self.calls)
+        self.assertFalse(self.releases)
+        self.assertNotIn(x.PROJECT, [row["name"] for row, _, _ in self.files.values()])
 
     async def test_cancel_while_queued(self):
-        b = self.bridge
-        @asynccontextmanager
-        async def wait(run_id):
-            await asyncio.Event().wait()
-            yield
-        b.remote.connect = wait
-        async with asyncio.timeout(4):
-            reader, writer = await asyncio.open_unix_connection(t.SOCK)
-            await c.send(writer,{"command":"compile","path":"abcd/device/device.yaml"})
-            await c.receive(reader)
-            while b.status()["run"] is None:
-                await asyncio.sleep(.01)
-            writer.close()
-            await writer.wait_closed()
-            await b.builds.wait()
-            b.remote.github.assert_any_await("POST",f"runs/{RID}/cancel")
-            self.assertFalse(self.calls)
-
-    async def test_cancel_active_build(self):
-        self.proceed.clear()
+        self.no_runner = True
         async with asyncio.timeout(5):
-            job = asyncio.create_task(self.request())
-            await self.busy.wait()
-            self.bridge.builds.stop()
+            first = asyncio.create_task(self.request())
+            await self.sent.wait()
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
             await self.bridge.builds.wait()
-            with self.assertRaises((ConnectionError,asyncio.IncompleteReadError)):
-                await job
-            self.assertFalse(self.saved)
-            self.assertFalse((self.builds/"abcd/.esphome").exists())
-
-    async def clean(self, cfg):
-        wrapper = type("Local",(),dict(vars(t)))
-        wrapper.ROOT = self.builds
-        logs = []
-        with patch.object(compiler, "t", wrapper):
-            result = await compiler.clean_remote(cfg, logs.append)
-        return result, logs
-
-    async def test_switch_yaml_and_clean_in_open_session(self):
-        async with asyncio.timeout(15):
-            b = self.bridge
-            a = self.cfg
-            other = a.with_name("second.yaml")
-            other.write_text(a.read_text())
-            for path in [a, other, a]:
-                self.cfg = path
-                rc, logs = await self.request()
-                self.assertEqual(rc, 0, logs)
-            self.assertEqual(self.warm,[False,False,True])
-            self.assertEqual(b.remote.branch.await_count, 1)
-            self.assertEqual(len(self.saved),2)
-            initial = b.registry().select("abcd/device/device.yaml")
-            second = b.registry().select("abcd/device/second.yaml")
-            self.assertNotEqual(initial["namespace"],second["namespace"])
-            self.assertNotEqual(initial["cache_key"],second["cache_key"])
-            b.remote.purge = AsyncMock(return_value=2)
-            self.assertEqual((await self.clean(a))[0],0)
-            prefix = b.remote.purge.await_args.args[0]
-            self.assertTrue(initial["namespace"].startswith(prefix))
-            self.assertFalse(second["namespace"].startswith(prefix))
-            self.assertNotEqual(initial,b.registry().select("abcd/device/device.yaml"))
-            self.assertEqual(second,b.registry().select("abcd/device/second.yaml"))
-            # Simulate a late write to the old generation by leaving it in storage.
-            rc, logs = await self.request()
-            self.assertEqual(rc,0,logs)
-            self.assertFalse(self.warm[-1])
-            self.cfg = other
-            self.assertEqual((await self.request())[0],0)
-            self.assertTrue(self.warm[-1])
-            self.assertEqual((await self.clean(a))[0],0)
-            self.assertEqual((await self.request())[0],0)
-            self.assertTrue(self.warm[-1])
-            self.assertEqual(b.remote.github.await_count,2)
-            b.builds.stop()
-            await b.builds.wait()
-
-    async def test_prestarted_and_clean_without_runner(self):
-        b = self.bridge
-        b.remote.purge = AsyncMock(return_value=0)
-        self.assertEqual((await self.clean(self.cfg))[0],0)
-        self.assertFalse(b.builds.active)
-        b.remote.github.assert_not_awaited()
-        b.builds.prewarm()
-        async with asyncio.timeout(6):
-            while not b.status()["ready"]:
-                await asyncio.sleep(.01)
-            self.assertFalse(self.transfers)
-            self.assertEqual((await self.request())[0],0)
-            self.assertEqual(len(self.transfers),2)
-            b.builds.stop()
-            await b.builds.wait()
-
-    async def test_clean_failure_still_invalidates(self):
-        b = self.bridge
-        before = b.registry().select("abcd/device/device.yaml")
-        b.remote.purge = AsyncMock(side_effect=app.Problem("not available"))
-        rc,logs = await self.clean(self.cfg)
-        self.assertEqual(rc,1)
-        self.assertIn("ungültig",logs[0])
-        after = b.registry().select("abcd/device/device.yaml")
-        self.assertNotEqual(before,after)
-        self.assertFalse(b.builds.active)
-
-    async def check_failed_followup(self, *, raises):
-        async with asyncio.timeout(12):
-            self.assertEqual((await self.request())[0], 0)
-            written = asyncio.Event()
-
-            async def fail(build, path, writer, subdir):
-                self.assertTrue((build.cache_dir / "idf/sdk").is_file())
-                (build.cache_dir / "idf/partial").write_text("only in failed build")
-                written.set()
-                if raises:
-                    raise RuntimeError("interrupted compiler")
-                return 1
-
-            with patch.object(runner, "docker_compile", fail):
-                self.assertEqual((await self.request())[0], 1)
-            self.assertTrue(written.is_set())
-            while self.bridge.status()["links"]:
-                await asyncio.sleep(.01)
-            self.bridge.builds.stop()
-            await self.bridge.builds.wait()
-            while not self.finished:
-                await asyncio.sleep(.01)
-            self.assertEqual(self.finished, [True])
-            self.assertFalse(self.saved)
-            self.assertNotIn("save", [mode for mode, _ in self.transfers])
-
-    async def test_exception_after_success(self):
-        await self.check_failed_followup(raises=True)
-
-    async def test_error_code_after_success(self):
-        await self.check_failed_followup(raises=False)
+        self.assertEqual(self.cancelled, [41])
+        self.assertFalse(self.calls)
+        self.assertFalse(self.releases)
 
     async def test_manual_stop_also_cancels_waiting_jobs(self):
-        bridge = self.bridge
-        local = type("Local", (), dict(vars(t)))
-        local.ROOT = self.builds
-        self.proceed.clear()
-
-        async def submit(config):
-            try:
-                return await compiler.compile_remote(config, lambda line: None)
-            except (OSError, asyncio.IncompleteReadError):
-                return "closed"
-
-        def dispatches():
-            return sum(call.args[0] == "POST" and call.args[1].endswith("/dispatches")
-                       for call in bridge.remote.github.await_args_list)
-
-        async with asyncio.timeout(12):
-            with patch.object(compiler, "t", local):
-                first = asyncio.create_task(submit(self.cfg))
-                await self.busy.wait()
-                other = self.cfg.with_name("second.yaml")
-                other.write_text(self.cfg.read_text())
-                second = asyncio.create_task(submit(other))
-                while bridge.status()["links"] != 2:
-                    await asyncio.sleep(.01)
-                request = SimpleNamespace(remote="172.30.32.2", method="POST",
-                                          path="/stop", headers={"X-Bridge-CSRF": bridge.csrf})
-                response = await bridge.handle(request)
-                self.assertTrue(json.loads(response.text)["stopping"])
-                await bridge.builds.wait()
-                self.proceed.set()
-                results = await asyncio.gather(first, second)
-                self.assertNotIn(0, results)
-                self.assertEqual(dispatches(), 1)
-                self.assertEqual(len(self.calls), 1)
-                self.assertFalse(bridge.builds.busy)
-                while not self.finished:
-                    await asyncio.sleep(.01)
-                self.assertFalse(self.saved)
-                # A new request after stop is allowed to start another runner.
-                self.assertEqual(await submit(other), 0)
-                self.assertEqual(dispatches(), 2)
-                self.assertEqual(self.calls[-1], "abcd/device/second.yaml")
-                bridge.builds.stop()
-                await bridge.builds.wait()
-
-    async def test_disconnect_of_one_build_preserves_waiting_job(self):
-        local = type("Local", (), dict(vars(t)))
-        local.ROOT = self.builds
         self.proceed.clear()
         async with asyncio.timeout(10):
-            with patch.object(compiler, "t", local):
-                first = asyncio.create_task(compiler.compile_remote(self.cfg, lambda line: None))
-                await self.busy.wait()
-                second = asyncio.create_task(compiler.compile_remote(self.cfg, lambda line: None))
-                while self.bridge.status()["links"] != 2:
-                    await asyncio.sleep(.01)
-                first.cancel()
-                with self.assertRaises(asyncio.CancelledError):
-                    await first
-                while len(self.calls) < 2:
-                    await asyncio.sleep(.01)
-                self.proceed.set()
-                self.assertEqual(await second, 0)
-                self.assertEqual(self.warm, [False, False])
-                self.assertEqual(self.bridge.remote.branch.await_count, 1)
-                self.bridge.builds.stop()
-                await self.bridge.builds.wait()
+            first = asyncio.create_task(self.request())
+            await self.busy.wait()
+            second = asyncio.create_task(self.request())
+            while self.bridge.status()["links"] != 2:
+                await asyncio.sleep(.01)
+            await self.bridge.handle(SimpleNamespace(remote="172.30.32.2", method="POST",
+                path="/stop", headers={"X-Bridge-CSRF":self.bridge.csrf}))
+            results = await asyncio.gather(first, second, return_exceptions=True)
+            await self.bridge.builds.wait()
+            self.assertNotIn(0, results)
+            self.assertFalse(self.saved)
+            self.assertEqual(self.cancelled, [41])
+            self.assertFalse(self.releases)
+            self.assertEqual(len(self.inputs), 1)
+            self.assertFalse(self.bridge.builds.busy)
+            self.proceed.set()
+            self.assertEqual(await self.request(), 0)
+            self.assertEqual(len(self.inputs), 2)
+            await self.wait_runner()
+
+    async def test_disconnect_of_one_build_preserves_waiting_job(self):
+        self.proceed.clear()
+        async with asyncio.timeout(10):
+            first = asyncio.create_task(self.request())
+            await self.busy.wait()
+            second = asyncio.create_task(self.request())
+            while self.bridge.status()["links"] != 2:
+                await asyncio.sleep(.01)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            while len(self.calls) < 2:
+                await asyncio.sleep(.01)
+            self.proceed.set()
+            self.assertEqual(await second, 0)
+            self.assertEqual(self.cancelled, [41])
+            self.assertEqual(self.warm, [False, False])
+            await self.wait_runner()
+
+    async def test_clean_rotates_only_one_yaml_and_never_starts_runner(self):
+        other = self.cfg.with_name("second.yaml")
+        other.write_text(self.cfg.read_text())
+        self.bridge.remote.purge = AsyncMock(return_value=2)
+        logs = []
+        self.assertEqual(await compiler.clean_remote(self.cfg, logs.append), 0)
+        self.assertFalse(self.inputs)
+        for cfg in [self.cfg, other, self.cfg]:
+            self.assertEqual(await self.request(cfg), 0)
+            await self.wait_runner()
+        self.assertEqual(self.warm, [False, False, True])
+        before = self.bridge.registry().select("abcd/device/device.yaml")
+        second = self.bridge.registry().select("abcd/device/second.yaml")
+        self.assertEqual(await compiler.clean_remote(self.cfg, logs.append), 0)
+        prefix = self.bridge.remote.purge.await_args.args[0]
+        self.assertTrue(before["namespace"].startswith(prefix))
+        self.assertFalse(second["namespace"].startswith(prefix))
+        self.assertEqual(len(self.inputs), 3)
+        # Old archives remain available, as in a late upload after a Clean.
+        for cfg in [self.cfg, other]:
+            self.assertEqual(await self.request(cfg), 0)
+            await self.wait_runner()
+        self.assertEqual(self.warm[-2:], [False, True])
+        self.assertEqual(await compiler.clean_remote(compiler.CLEAN_ALL, logs.append), 0)
+        self.assertNotEqual(second, self.bridge.registry().select("abcd/device/second.yaml"))
+
+    async def test_clean_failure_still_invalidates(self):
+        before = self.bridge.registry().select("abcd/device/device.yaml")
+        self.bridge.remote.purge = AsyncMock(side_effect=app.Problem("not available"))
+        logs = []
+        self.assertEqual(await compiler.clean_remote(self.cfg, logs.append), 1)
+        self.assertIn("ungültig", logs[0])
+        self.assertNotEqual(before, self.bridge.registry().select("abcd/device/device.yaml"))
+        self.assertFalse(self.inputs)
+
+    async def test_stop_during_header_read_prevents_late_dispatch(self):
+        reader = asyncio.StreamReader()
+        writer = MagicMock()
+        writer.drain = AsyncMock()
+        task = asyncio.create_task(self.bridge.builds.submit(reader, writer))
+        await asyncio.sleep(0)
+        self.bridge.builds.stop()
+        reader.feed_data(b'{"command":"compile","path":"abcd/device/device.yaml"}\n')
+        await task
+        writer.close.assert_called_once()
+        self.assertFalse(self.inputs)
+
+    async def test_no_cache(self):
+        self.bridge.remote.cache_enabled = False
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        self.assertFalse(self.transfers)
+        self.assertEqual(self.bridge.status()["cache"], "Aus")
+
+    async def test_runner_exception_after_success(self):
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        snapshot = self.saved.copy()
+        self.returncode = -1
+        logs = []
+        with patch.object(remote, "STATUS_INTERVAL", .01):
+            self.assertEqual(await self.request(logs=logs), 1)
+        self.assertNotIn("private error details", str(logs))
+        self.assertEqual(snapshot, self.saved)
+        self.assertFalse(self.releases)
+
+    async def test_timeout_cancels_and_cleans_up(self):
+        self.no_runner = True
+        with patch.object(remote, "START_TIMEOUT", .09):
+            self.assertEqual(await self.request(), 1)
+        self.assertFalse(self.releases)
+        self.assertEqual(self.cancelled, [41])
 
     async def test_direct_build_retries_only_before_submission(self):
         b = self.bridge
         b.dashboard.check = AsyncMock()
         b.dashboard.request_compile = AsyncMock(side_effect=[None, app.Problem("not confirmed")])
         async with asyncio.timeout(6):
-            b.builds.prewarm("device.yaml")
+            b.builds.request("device.yaml")
             await b.builds.wait()
         self.assertEqual(b.status()["result"], "not confirmed")
         self.assertEqual(b.dashboard.request_compile.await_count, 2)
@@ -407,7 +476,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         bridge.dashboard.check = AsyncMock()
         bridge.dashboard.request_compile = submit
         async with asyncio.timeout(5):
-            bridge.builds.prewarm("device.yaml")
+            bridge.builds.request("device.yaml")
             await started.wait()
             bridge.builds.stop()
             await bridge.builds.wait()
@@ -415,53 +484,25 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(bridge.builds.busy)
             self.assertFalse(self.calls)
 
-    async def test_prior_saved_cache_survives_failed_build(self):
-        b = self.bridge
-        async with asyncio.timeout(12):
-            self.assertEqual((await self.request())[0], 0)
-            while b.status()["links"]:
-                await asyncio.sleep(.01)
-            b.builds.stop()
-            await b.builds.wait()
-            while not self.finished:
-                await asyncio.sleep(.01)
-            snapshot = self.saved.copy()
-            self.assertTrue(snapshot)
-            changed = asyncio.Event()
+    async def test_api_selftest_needs_no_bridge(self):
+        self.owner_token = "workflow"
+        await runner.api_test(gh.GitHub("test/esp", "workflow"), "main", 92)
+        self.assertFalse(self.inputs)
+        self.assertFalse(self.releases)
+        self.assertEqual(self.redirects, 1)
+        self.assertFalse(self.calls)
 
-            async def fail(build, *args):
-                sdk = build.cache_dir / "idf/sdk"
-                self.assertEqual(sdk.read_text(), "abcd/device/device.yaml")
-                sdk.write_text("partial")
-                changed.set()
-                raise RuntimeError("interrupted")
-
-            with patch.object(runner, "docker_compile", fail):
-                self.assertEqual((await self.request())[0], 1)
-            self.assertTrue(changed.is_set())
-            self.assertEqual((await self.request())[0], 0)
-            self.assertEqual(self.warm, [False, True])
-            self.assertEqual(snapshot, self.saved)
-            b.builds.stop()
-            await b.builds.wait()
-
-    async def test_stop_during_header_read_prevents_late_dispatch(self):
-        from unittest.mock import MagicMock
-        builds = self.bridge.builds
-        async with asyncio.timeout(5):
-            builds.prewarm()
-            while not builds.status()["ready"]:
-                await asyncio.sleep(.01)
-            reader = asyncio.StreamReader()
-            writer = MagicMock()
-            writer.drain = AsyncMock()
-            accepted = asyncio.create_task(builds.submit(reader, writer))
-            await asyncio.sleep(0)
-            builds.stop()
-            await builds.wait()
-            reader.feed_data(b'{"command":"compile","path":"abcd/device/device.yaml"}\n')
-            await accepted
-            writer.close.assert_called_once()
-            self.assertEqual(self.bridge.remote.branch.await_count, 1)
-            self.assertFalse(builds.busy)
-            self.assertFalse(self.calls)
+    async def test_recover_never_deletes_published_release(self):
+        self.fail_delete = True
+        self.assertEqual(await self.request(), 0)
+        await self.wait_runner()
+        self.fail_delete = False
+        item = self.releases[100]
+        item["draft"] = False
+        await self.bridge.remote.cleanup()
+        self.assertTrue(self.bridge.remote.warning)
+        self.assertIn(100, self.releases)
+        item["draft"] = True
+        item["name"] = "unrelated-release"
+        await self.bridge.remote.cleanup()
+        self.assertIn(100, self.releases)

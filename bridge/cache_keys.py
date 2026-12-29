@@ -9,7 +9,6 @@ import re
 import secrets
 import tempfile
 
-PROTOCOL = 4
 INSTALL = r"esp-v3-[0-9a-f]{24}-"
 FILE = INSTALL + r"[0-9a-f]{64}-"
 NAMESPACE = FILE + r"[0-9a-f]{32}"

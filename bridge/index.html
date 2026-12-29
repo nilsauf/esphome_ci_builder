@@ -68,7 +68,7 @@ select{display:block;width:100%;margin:8px 0 14px;padding:12px;background:var(--
 <li><code>.github/actions/remote/</code> enthält <code>action.yml</code>, <code>main.cjs</code> und <code>cache.cjs</code>.</li>
 <li><code>runner.py</code> und <code>build_cache.py</code> steuern Builds und Cache.</li>
 <li><code>bridge/</code> enthält das Add-on inklusive <code>repo-assets.zip</code>. Lass dieses innere Archiv unverändert.</li>
-<li><code>examples/</code> enthält <code>probe.yaml</code> und <code>tailnet-policy.json</code>.</li>
+<li><code>examples/</code> enthält <code>probe.yaml</code>.</li>
 <li><code>tests/</code>, <code>README.md</code> und <code>.gitignore</code> ergänzen die Vorlage.</li>
 </ul>
 </details>
@@ -84,27 +84,25 @@ git status --short</pre>
 <pre id="publishCommands">git commit -m "ESPHome Buildserver einrichten"
 gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </details>
-<p class="notice">Lade nur die Vorlage hoch. Gerätedateien, <code>secrets.yaml</code> und Zugangsdaten bleiben außerhalb des Repos.</p>
+<p class="notice">Lade nur die Vorlage hoch. Committe weder Gerätedateien noch <code>secrets.yaml</code> oder Zugangsdaten.</p>
 </li>
 <li><h3>Workflow testen</h3>
-<p>Öffne im privaten Repo <b>Actions → ESPHome Remote Build → Run workflow</b>. Wähle den Standardbranch und lass <code>bridge_ip</code> leer. Der Test baut die App und kompiliert die ESP32-Probe zweimal. Er benötigt keine Tailscale-Zugangsdaten und verbraucht Runner-Minuten.</p>
+<p>Öffne im privaten Repo <b>Actions → ESPHome Remote Build → Run workflow</b>. Wähle den Standardbranch und lass die drei Textfelder einschließlich <code>release_id</code> leer. Der Test lädt verschlüsselte Testdaten in einen temporären Release-Entwurf, liest sie zurück und löscht den Entwurf. Er baut die App und kompiliert die ESP32-Probe zweimal. Er verbraucht Runner-Minuten.</p>
 <p>Fehlt der Workflow, prüfe, ob Actions aktiviert ist und <code>.github/workflows/</code> direkt im Repo liegt. Eine hochgeladene ZIP allein reicht nicht.</p>
 <a id="workflowLink" hidden target="_blank" rel="noreferrer">Workflow öffnen ↗</a>
 </li>
-<li><h3>Tailscale und GitHub-Secrets einrichten</h3>
-<p>Erlaube in Tailscale Verbindungen von <code>tag:esp-ha</code> zu <code>tag:esp-ci</code> auf TCP 6055 und 6056. Übernimm die passenden Regeln aus <code>examples/tailnet-policy.json</code> in deine bestehende Richtlinie.</p>
-<p>Erstelle unter <b>Trust credentials</b> für GitHub einen <a href="https://tailscale.com/kb/1215/oauth-clients" target="_blank" rel="noreferrer">Tailscale-OAuth-Client ↗</a> mit <b>Auth Keys → Write</b> und <code>tag:esp-ci</code>. Lege unter <b>Settings → Secrets and variables → Actions → New repository secret</b> zwei Einträge an.</p>
-<ul class="files"><li><code>TS_OAUTH_CLIENT_ID</code> für die Client-ID</li><li><code>TS_OAUTH_SECRET</code> für das Client-Secret</li></ul>
-<a id="secretsLink" hidden target="_blank" rel="noreferrer">Repository-Secrets öffnen ↗</a>
+<li><h3>GitHub-Zugriff einrichten</h3>
+<p>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained GitHub-Token ↗</a> für genau dieses private Repo. Wähle <b>Actions → Read and write</b> und <b>Contents → Read and write</b>. Nur das Add-on benötigt diesen Token.</p>
+<p>Für jeden Build erstellt die Brücke einen eigenen unveröffentlichten Release-Entwurf. Projekt, Log-Blöcke und Firmware werden verschlüsselt übertragen. Die Brücke löscht den Entwurf nach dem Build. Der Workflow braucht Schreibzugriff auf Releases über das integrierte <code>GITHUB_TOKEN</code>.</p>
+<a id="releasesLink" hidden target="_blank" rel="noreferrer">Releases öffnen ↗</a>
 </li>
 <li><h3>Add-on verbinden</h3>
-<p>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained GitHub-Token ↗</a> nur für dieses Repo mit <b>Actions → Read and write</b>. Trage in Home Assistant unter <b>Konfiguration</b> die folgenden Werte ein.</p>
+<p>Trage in Home Assistant unter <b>Konfiguration</b> die folgenden Werte ein.</p>
 <ul class="files">
 <li><code>repository</code> mit der URL deines privaten Repos, etwa <code>https://github.com/DEIN-NAME/esphome-build</code></li>
 <li><code>github_token</code> mit dem GitHub-Token</li>
-<li><code>tailscale_authkey</code> mit einem einmaligen, nicht ephemeren <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">Tailscale-Schlüssel ↗</a> für <code>tag:esp-ha</code></li>
 </ul>
-<p>Speichere die Einstellungen, starte das Add-on neu und wähle <b>GitHub prüfen</b>. Das prüft den Lesezugriff auf das private Repo und den aktiven Workflow. Kopple anschließend den Server in ESPHome und teste <b>Installieren → Manuell herunterladen</b> mit <code>examples/probe.yaml</code>. Entferne nach der ersten erfolgreichen Tailscale-Anmeldung den verbrauchten Auth-Key aus der Konfiguration.</p>
+<p>Speichere die Einstellungen, starte das Add-on neu und wähle <b>GitHub prüfen</b>. Das prüft den Lesezugriff auf das private Repo und den aktiven Workflow. Kopple anschließend den Server in ESPHome und teste <b>Installieren → Manuell herunterladen</b> mit <code>examples/probe.yaml</code>.</p>
 <p>Ist das Kopplungsfenster inzwischen abgelaufen, starte das noch ungekoppelte Add-on erneut.</p>
 <a href="#action" id="toStatus">Weiter zu „GitHub prüfen“ ↓</a>
 </li>
@@ -119,11 +117,11 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <dt>Kopplung</dt><dd id="paired">–</dd>
 <dt>Build-Aufträge</dt><dd id="links">–</dd>
 <dt>Cache der YAML</dt><dd id="cache">–</dd>
-<dt>Bis zum Zeitlimit</dt><dd id="time">–</dd>
+<dt>Bis zum Übertragungslimit</dt><dd id="time">–</dd>
 </dl>
 <p id="automation" hidden></p>
 <p id="outcome" hidden></p>
-<div id="action"><button id="check" disabled>GitHub prüfen</button><button id="start" disabled>Runner vorab starten</button><button id="stop" hidden>Runner beenden</button><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
+<div id="action"><button id="check" disabled>GitHub prüfen</button><button id="stop" hidden>Build abbrechen</button><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
 <div id="direct" hidden>
 <label for="device"><b>Direktbuild ohne Flashen</b></label>
 <select id="device"><option value="">Geräte laden …</option></select>
@@ -138,7 +136,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </div>
 </section>
 <footer>
-<p>Nach der Kopplung in ESPHome wie gewohnt „Installieren“ wählen. Der erste Kompilierauftrag startet GitHub automatisch. Das Zeitlimit von 25 Minuten gilt auch bei laufendem Build. Für den Cache-Upload können danach weitere Runner-Minuten anfallen.</p>
+<p>Nach der Kopplung in ESPHome wie gewohnt „Installieren“ wählen. Jeder Build startet einen eigenen Runner. Logs erscheinen blockweise in ESPHome. Der Runner endet nach dem Build und der Cache-Sicherung automatisch.</p>
 <p>Beim Kompilieren erhält der Runner die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</p>
 <button id="reset" hidden>Kopplung löschen</button>
 </footer>
@@ -188,7 +186,7 @@ async function update(cmd = 'status') {
     if (!initialized && !s.repo) el('setup').open = true;
     initialized = true;
     for (const [id,path] of [['workflowLink','actions/workflows/esphome-remote.yml'],
-                             ['secretsLink','settings/secrets/actions']]) {
+                             ['releasesLink','releases']]) {
       el(id).hidden = !s.repo;
       if (s.repo) el(id).href = 'https://github.com/' + s.repo + '/' + path;
     }
@@ -199,17 +197,15 @@ async function update(cmd = 'status') {
     el('direct').hidden = !s.paired || s.active;
     if (s.paired && !s.active && !loaded) devices();
     if (!s.paired) loaded = false;
-    el('automation').textContent = s.automation || '';
-    el('automation').hidden = !s.automation;
+    el('automation').textContent = s.warning || '';
+    el('automation').hidden = !s.warning;
     el('outcome').textContent = s.result || '';
     el('outcome').hidden = !s.result;
     el('links').textContent = s.links;
     const t = s.countdown;
     el('time').textContent = s.ready ? Math.floor(t/60)+' min '+String(t%60).padStart(2,'0')+' s' : '–';
-    el('start').disabled = s.active;
-    el('start').hidden = s.active;
     el('stop').hidden = !s.active;
-    el('stop').disabled = s.stopping;
+    el('stop').disabled = false;
     el('reset').hidden = s.active || !s.paired;
     el('box').hidden = !s.banner;
     if (el('banner').textContent !== s.banner) el('banner').textContent = s.banner;
@@ -219,12 +215,10 @@ async function update(cmd = 'status') {
   } catch(e) {
     el('error').textContent = 'Status unbekannt. Verbindung und GitHub-Lauf prüfen.';
     el('error').hidden = false;
-    el('start').disabled = true;
     el('banner').textContent = '';
   } finally {busy = false}
 }
-el('start').onclick = () => update('start');
-el('stop').onclick = () => {if(confirm('Runner beenden? Laufende und bei der Brücke wartende Builds werden abgebrochen.')) update('stop')};
+el('stop').onclick = () => {if(confirm('Build abbrechen? Laufende und bei der Brücke wartende Builds werden abgebrochen.')) update('stop')};
 el('reset').onclick = () => {if(confirm('Kopplung unwiderruflich entfernen? In ESPHome musst du den Server danach erneut koppeln.')) update('reset')};
 update();
 setInterval(() => update(), 2000);

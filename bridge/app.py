@@ -16,7 +16,7 @@ if __package__:
     from . import common as c, transfer as t, cache_keys as keys, repo_template
     from .common import Problem
     from .dashboard import Dashboard
-    from .remote import Remote, SOCKET, terminate
+    from .remote import Remote
     from .session import BuildSession
 else:
     import common as c
@@ -25,14 +25,26 @@ else:
     import repo_template
     from common import Problem
     from dashboard import Dashboard
-    from remote import Remote, SOCKET, terminate
+    from remote import Remote
     from session import BuildSession
 
 RECEIVER = Path("/config/esp-bridge")
 UID = 17055
 DATA = Path("/data")
 IDENTITY = DATA / "identity.json"
-PIPE, QUIET = asyncio.subprocess.PIPE, asyncio.subprocess.DEVNULL
+PIPE = asyncio.subprocess.PIPE
+
+
+async def terminate(proc):
+    if proc.returncode is None:
+        with suppress(ProcessLookupError):
+            proc.terminate()
+        try:
+            await asyncio.wait_for(proc.wait(), 3)
+        except TimeoutError:
+            with suppress(ProcessLookupError):
+                proc.kill()
+            await proc.wait()
 
 
 def cache_secret():
@@ -48,11 +60,9 @@ def cache_secret():
 
 class Bridge:
     def __init__(self, options):
-        self.remote = Remote(options)
+        self.remote = Remote(options, DATA)
         self.dashboard = Dashboard(options.get("esphome_slug", "5c53de3b_esphome"))
-        self.builds = BuildSession(self.remote, self.dashboard, self.registry,
-                                   auto=options.get("auto_stop", True),
-                                   idle_seconds=int(options.get("idle_seconds", 60)))
+        self.builds = BuildSession(self.remote, self.dashboard, self.registry)
         self.csrf = secrets.token_urlsafe(24)
         self.banner = self.notice = ""
         self.listen_lan = options.get("listen_lan", True)
@@ -187,18 +197,15 @@ class Bridge:
                     self.notice = str(ex)
                 except Exception:
                     self.notice = "GitHub derzeit nicht erreichbar"
-            elif request.path in ("/start", "/build") and not self.builds.busy:
-                requested = ""
-                if request.path == "/build":
-                    payload = await request.json()
-                    if self.builds.busy:
-                        raise web.HTTPConflict()
-                    if not isinstance(payload, dict) or not isinstance(payload.get("configuration"), str):
-                        raise web.HTTPBadRequest()
-                    if not payload["configuration"] or not IDENTITY.exists():
-                        raise web.HTTPBadRequest()
-                    requested = payload["configuration"]
-                self.builds.prewarm(requested)
+            elif request.path == "/build" and not self.builds.busy:
+                payload = await request.json()
+                if self.builds.busy:
+                    raise web.HTTPConflict()
+                if not isinstance(payload, dict) or not isinstance(payload.get("configuration"), str):
+                    raise web.HTTPBadRequest()
+                if not payload["configuration"] or not IDENTITY.exists():
+                    raise web.HTTPBadRequest()
+                self.builds.request(payload["configuration"])
             elif request.path == "/stop" and self.builds.active:
                 self.builds.stop()
             elif request.path == "/reset" and not self.builds.busy:
@@ -217,10 +224,6 @@ class Bridge:
         return web.json_response(self.status(), headers=headers)
 
     async def lifetime(self, app):
-        daemon = await asyncio.create_subprocess_exec(
-            "tailscaled", "--tun=userspace-networking", "--port=0",
-            "--state=/data/tailscaled.state", "--socket=" + SOCKET,
-            stdout=QUIET, stderr=QUIET)
         try:
             Path(t.SOCK).unlink(missing_ok=True)
             async with await asyncio.start_unix_server(self.builds.submit, t.SOCK, limit=c.MAX_LINE):
@@ -234,7 +237,6 @@ class Bridge:
                 await asyncio.gather(self.receiver_task, return_exceptions=True)
             Path(t.SOCK).unlink(missing_ok=True)
             await self.builds.shutdown()
-            await terminate(daemon)
 
 
 if __name__ == "__main__":

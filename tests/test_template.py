@@ -53,8 +53,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_settings_in_download(self):
         bridge = app.Bridge(dict(repository="private/" + secrets.token_hex(16),
-                                 github_token=secrets.token_urlsafe(24),
-                                 tailscale_authkey=secrets.token_urlsafe(24)))
+                                 github_token=secrets.token_urlsafe(24)))
         other = app.Bridge({})
         response = await bridge.handle(request())
         self.assertEqual(response.body, (await other.handle(request())).body)
@@ -71,8 +70,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
                                  f"Refresh template with python3 bridge/repo_template.py ({name})")
                 self.assertNotIn(bridge.remote.repo.encode(), archive.read(name))
-                self.assertNotIn(bridge.remote.token.encode(), archive.read(name))
-                self.assertNotIn(bridge.remote.key.encode(), archive.read(name))
+                self.assertNotIn(bridge.remote.api.token.encode(), archive.read(name))
                 self.assertNotIn(bridge.csrf.encode(), archive.read(name))
 
     async def test_guide_and_real_repo_layout(self):
@@ -81,7 +79,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href=".'+URL+'"',home)
         for word in [".github/workflows/esphome-remote.yml", ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
-                     "TS_OAUTH_CLIENT_ID","TS_OAUTH_SECRET","bridge_ip",
+                     "Contents → Read and write","release_id",
                      "Actions → Read and write","Keep this code private","GitHub prüfen"]:
             self.assertIn(word, home)
             self.assertIn(word, docs)
@@ -92,7 +90,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 archive.extractall(repo)
             for name in [".github/workflows/esphome-remote.yml", ".github/actions/remote/action.yml",
                          ".github/actions/remote/main.cjs",".github/actions/remote/cache.cjs",
-                         "examples/probe.yaml","examples/tailnet-policy.json","bridge/config.yaml"]:
+                         "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:
                 self.assertTrue((repo/name).is_file())
             # Recreate the Docker COPY context *only* from the delivered repo.
             image = repo / "_image"

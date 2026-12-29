@@ -4,19 +4,10 @@ configuration:
     description: "Use the guide and ZIP template in the web UI, then enter your private repository URL."
   github_token:
     name: GitHub API token
-    description: "Fine-grained token with Actions read and write permissions for this repository only."
-  tailscale_authkey:
-    name: Tailscale auth key
-    description: "Single-use key for tag:esp-ha. Remove after the first connection."
+    description: "Fine-grained token with Actions and Contents read and write permissions for this repository only."
   cache_enabled:
     name: Use encrypted build cache
     description: "Keep toolchains and compiler objects separate by YAML. Clean removes both groups for that YAML."
-  auto_stop:
-    name: Automatic stop
-    description: "Stop after tracked jobs finish or when idle."
-  idle_seconds:
-    name: Idle time in seconds
-    description: "Wait for the first job. Active jobs pause the timer."
   esphome_slug:
     name: ESPHome app slug
     description: "Default for the stable Device Builder is 5c53de3b_esphome."

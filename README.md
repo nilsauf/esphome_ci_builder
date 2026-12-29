@@ -1,165 +1,142 @@
-# ESPHome GitHub Bridge 0.5.1
+# ESPHome GitHub Bridge 0.6.0
 
-Das Home-Assistant-Add-on stellt einen dauerhaft erreichbaren ESPHome-Buildserver bereit. Du koppelst ihn einmal mit dem originalen Device Builder. Danach wählst du dort wie gewohnt **Installieren** und die gewünschte Methode. Sobald der Device Builder den Kompilierauftrag an die Brücke sendet, startet die Brücke den GitHub-Workflow. Die Installation bleibt beim sendenden Device Builder.
+Kopple den ESPHome Device Builder mit dem lokalen Home-Assistant-Add-on. Wähle im Device Builder **Installieren**. Sobald ein Kompilierauftrag beim Empfänger eintrifft, startet das Add-on einen eigenen GitHub-Actions-Lauf. Nach der Kompilierung schickt die Brücke die Firmware an ESPHome zurück. OTA, USB und der manuelle Download bleiben lokal.
 
-**Stand des Prototyps**  
-Der Netzwerkempfänger ist der offizielle ESPHome Device Builder im Modus `--remote-build-only`. Die Brücke leitet dessen Compiler-Prozess an GitHub weiter. Dieser Teil hängt von internen Aufrufen und Dateipfaden der ESPHome-Version ab. Die Offline-Tests simulieren die externen Dienste. Ein durchgängiger Test mit echtem ESPHome-Pairing, HA OS, Tailscale und GitHub Actions steht aus. Teste zuerst die beiliegende Probe per manuellem Download.
+Für die Verbindung zwischen Add-on und Runner genügen ausgehende HTTPS-Anfragen an GitHub. Du brauchst ein privates GitHub.com-Repo und einen darauf beschränkten Token. Ein weiteres Konto, ein VPN, eine öffentliche IP und Portweiterleitungen entfallen.
 
-| Was du tust | Was passiert |
+**Stand des Prototyps**
+
+Die Offline-Tests verbinden Add-on und Runner über eine lokale Simulation der GitHub-API. Ein vollständiger Durchlauf mit GitHub, HA OS und einem echten ESPHome-Paar steht aus. Prüfe zuerst den Selbsttest und anschließend die Probe per manuellem Download. Der Adapter hängt von den internen CLI-Aufrufen und Projektpfaden der ESPHome-Version ab.
+
+## Update von 0.5.x
+
+1. Beende alte Builds und sichere die Add-on-Daten. Ersetze den Workflow, die lokale Action, `runner.py`, `build_cache.py`, `bridge/`, Tests und Beispiele gemeinsam durch die neue Version. Entferne die alte Netzwerk-Beispielregel aus dem Repo.
+2. Erweitere den auf das Build-Repo beschränkten Token um **Contents → Read and write**. **Actions → Read and write** bleibt erforderlich. Die alte und die neue Übertragung sind inkompatibel.
+3. Übernimm den kompletten Ordner `bridge/` mitsamt `repo-assets.zip` in den bisherigen lokalen App-Ordner. Lade den Store neu und aktualisiere bzw. baue das Add-on neu. Behalte die App-Daten. Die gespeicherte Kopplung und die bisherigen YAML-Cache-Schlüssel bleiben verwendbar.
+4. Entferne alte Optionen für Netzwerkschlüssel, Leerlauftimer und automatischen Stopp. Entferne auch die beiden früheren OAuth-Secrets aus GitHub und widerrufe nicht mehr benötigte Tailscale-Zugänge. Das Add-on verwendet sie ab 0.6.0 nicht mehr.
+
+## 1. Privates Build-Repo und Token
+
+1. Entpacke das Gesamtpaket und kopiere den **Inhalt** von `esphome-gha/` in die Repo-Wurzel. Alternativ liefert das installierte Add-on unter **Eigenes Build-Repo einrichten → Repo-Vorlage herunterladen** den kompletten Inhalt direkt. Der versteckte Ordner `.github/` muss enthalten sein. Die [Anleitung im Add-on](bridge/DOCS.md) beschreibt GitHub Desktop und GitHub CLI.
+2. Prüfe das Repo und erlaube ausschließlich vertrauenswürdigen Personen Schreibzugriff. Verwende ein eigenes privates Repo für die Brücke. Veröffentliche den Code auf dem Standardbranch und aktiviere Actions. Geräte-YAMLs, `secrets.yaml`, Token und HA-Daten gehören in keinen Commit.
+3. Der Workflow benötigt für den integrierten `GITHUB_TOKEN` das Recht `contents: write` für Release-Dateien. Der Workflow setzt es explizit. Organisationsrichtlinien dürfen es nicht blockieren. Du brauchst keine selbst angelegten Actions-Secrets.
+4. Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/personal-access-tokens/new) nur für dieses Repo. Wähle **Actions → Read and write** für Start, Status, Abbruch und Cache-Löschung und **Contents → Read and write** für die Entwürfe. Der Token hat damit auch Schreibzugriff auf Repo-Inhalte. Verwende eine begrenzte Laufzeit und speichere ihn nur im Add-on.
+
+## 2. Selbsttest auf GitHub
+
+Wähle unter **Actions → ESPHome Remote Build → Run workflow** den Standardbranch. Lass die Textfelder `release_id`, `channel` und `bridge_public` leer. Der Selbsttest verbraucht Runner-Minuten und führt folgende Prüfungen aus.
+
+- Einen unveröffentlichten Release-Entwurf anlegen, 64 KiB verschlüsselte Zufallsdaten hochladen, mit geprüftem Bot-Absender zurücklesen und den Entwurf löschen.
+- Das Add-on für amd64 bauen, den offiziellen Empfänger starten, Pairing-Banner, CLI-Umleitung und Firmware-Rückgabe lokal mit Testdaten prüfen.
+- `examples/probe.yaml` für ESP32 zweimal mit getrennten Arbeitsverzeichnissen kompilieren. Der zweite Durchgang lädt die verschlüsselten Cache-Archive des ersten. Die Zeiten stehen im Workflow-Log.
+
+Dieser Selbsttest prüft den eingebauten Workflow-Token. Die Add-on-Berechtigungen, die tatsächliche Gerätekopplung und die Wiederverwendung des GitHub-Caches über mehrere Läufe prüfst du mit den nächsten Schritten.
+
+## 3. Add-on installieren und koppeln
+
+Kopiere den kompletten Ordner `bridge/` in die Freigabe `local_apps` deiner HA-OS-Installation. Im Terminal der entsprechenden HA-App muss `/local_apps/bridge/config.yaml` vorhanden sein. Auf älteren Systemen heißt der bereitgestellte Ordner `/addons`. Lade den App-Store neu. Installiere **ESPHome GitHub Bridge** unter den lokalen Apps und aktiviere den Start beim Booten.
+
+| Option | Bedeutung |
 | --- | --- |
-| Add-on starten, Netzwerkverbindung herstellen oder koppeln | Nur der lokale Empfänger läuft. |
-| Installationsdialog öffnen und wieder schließen | Ohne Kompilierauftrag wird kein Runner angefordert. |
-| In ESPHome einen Remote-Build für Download, OTA oder USB auslösen | GitHub kompiliert. Der lokale Empfänger stellt die zurückgeladenen Dateien per ESPHome bereit. |
-| In ESPHome die Build-Dateien eines Geräts bereinigen | Wenn die Brücke den Clean-Auftrag erhält, löscht sie beide Cache-Gruppen dieser YAML. Dafür startet kein Runner. |
-| Weitere Builds direkt anschließen | Die Brücke verarbeitet sie nacheinander in derselben offenen Sitzung. |
-| Keine Aufträge mehr senden | Nach fünf Sekunden endet die automatische Sitzung. Die Action sichert geänderte Cache-Gruppen. Der lokale ESPHome-Server bleibt erreichbar. |
+| `repository` | `https://github.com/DEIN-NAME/DEIN-REPO` oder `DEIN-NAME/DEIN-REPO` |
+| `github_token` | Auf dieses private Repo begrenzter GitHub-Token |
+| `cache_enabled` | Standardmäßig aktiv. Für einen Vergleich ohne Restore und Save deaktivieren. |
+| `listen_lan` | Standardmäßig aktiv. Ausschalten, wenn nur der Device Builder auf demselben HA-Host zugreifen soll. |
+| `esphome_slug` | Stabile ESPHome-App `5c53de3b_esphome`. Wird für die optionale Geräteliste und Direktbuilds verwendet. |
 
-## Repo-Vorlage im Add-on
+1. Speichere die Einstellungen, starte die App und wähle **GitHub prüfen**. Dies bestätigt Leserechte, privates Repo und aktiven Workflow. Die Schreibrechte werden beim ersten Build benötigt.
+2. Öffne im originalen Device Builder **Settings → Send builds → Pair with a build server**. Verbinde die LAN-IP des HA-Hosts und TCP-Port **16055**. Auf demselben Host im Host-Netz geht auch **127.0.0.1**. Vergleiche den Fingerabdruck vor der Eingabe des Einmalschlüssels. Bei abgelaufenem Kopplungsfenster starte die ungekoppelte App neu.
+3. Warte auf **Connected**. Aktiviere die automatische Weiterleitung, nur die Brücke als aktiven Empfänger, `exact_required` und keinen lokalen Pool. Device Builder, Add-on und Workflow müssen dieselbe ESPHome-Version verwenden. Passe das Basisimage in `bridge/Dockerfile`, `IMAGE` in `bridge/remote.py` und `ESP_IMAGE` im Workflow bei Bedarf gemeinsam an und teste erneut.
+4. Kopiere [examples/probe.yaml](examples/probe.yaml) als Testgerät in die oberste Ebene des Device Builders. Wähle **Installieren → Manuell herunterladen** und prüfe die Build-Ausgabe. Flashe die Probe nicht. Wiederhole den Download nach Ende des Workflows und prüfe den Cache.
 
-Wenn du bei null anfängst, kannst du zuerst das Add-on wie in Abschnitt 3 installieren und die Zugangsdaten zunächst leer lassen. Öffne **Eigenes Build-Repo einrichten → Repo-Vorlage herunterladen** in der Weboberfläche. Die [Anleitung im Add-on](bridge/DOCS.md) zeigt alle Schritte mit GitHub Desktop oder GitHub CLI. Der Download enthält direkt die Repo-Dateien einschließlich des versteckten Ordners `.github/`. Die App liest dafür ausschließlich mitgelieferte Dateien. Sie legt kein GitHub-Repo an.
+## 4. Wie die Dateiübertragung funktioniert
 
-## Update von 0.4.0 oder 0.5.0
+Für jeden Auftrag erzeugt das Add-on einen unveröffentlichten **Release-Entwurf** mit zufälligem Namen `esp-build-…`. Die Teilnehmer verwenden ausschließlich die GitHub-API und die von GitHub signierten Downloadadressen. Zwischen den beiden Rechnern wird keine direkte Verbindung aufgebaut.
 
-Beende die Sitzung und aktualisiere `runner.py`, `build_cache.py` und den vollständigen Ordner `bridge/` inklusive `repo-assets.zip` gemeinsam im privaten Build-Repo. Übernimm auch die Tests und die README. Kopiere `bridge/` in den bisherigen lokalen Add-on-Ordner, lade den Store neu und baue das Add-on neu. Kopplung, Zugangsdaten, Cache-Schlüssel und bereits gespeicherte YAML-Caches bleiben verwendbar. Das Workflow-Protokoll ist unverändert.
-
-## Update von 0.2.0 oder 0.3.0
-
-Beende die laufende Sitzung und sichere die Add-on-Daten. Aktualisiere `.github/workflows/esphome-remote.yml`, den neuen Ordner `.github/actions/remote/`, `runner.py`, `build_cache.py`, `examples` und den vollständigen Ordner `bridge` im privaten Repo. Kopiere `bridge` in den bisherigen lokalen App-Ordner auf HA OS, lade den Store neu und aktualisiere bzw. baue die App neu. Behalte die App-Daten. Die Brücke liest die bisherige `/data/identity.json` und den bestehenden Cache-Schlüssel. Die neue Version benötigt den neuen Workflow und umgekehrt. Aktiviere **Beim Booten starten**.
-
-Beim ersten Build jeder YAML werden die Werkzeuge neu geladen. Die alten gemeinsamen Einträge mit `esp-v2-` werden nicht mehr verwendet. Sie sind keiner einzelnen Datei zugeordnet und bleiben deshalb bei einem Clean erhalten. Du kannst sie bei Bedarf in GitHub unter **Actions → Caches** entfernen.
-
-**Netzwerkfreigabe prüfen**  
-Die Option `listen_lan` ist standardmäßig aktiv. Damit lauscht der Empfänger auf allen IPv4-Schnittstellen des Hosts an TCP-Port 16055. Für einen Device Builder auf demselben HA-Host kannst du sie abschalten. Dann bleibt nur 127.0.0.1 erreichbar. Den Port niemals über den Router ins Internet freigeben. Eine vorhandene Kopplung mit 127.0.0.1 kann weiterverwendet werden.
-
-## 1. Privates Repository einrichten
-
-Vorausgesetzt sind GitHub.com, aktivierte GitHub Actions, ein Projekt für deine ESPHome-Firmware sowie ein aktueller ESPHome Device Builder mit Headless-Kopplung. Die HA-App ist für **amd64** oder **aarch64** und das offizielle ESPHome-Add-on im Host-Netz vorgesehen.
-
-1. Entpacke die ZIP-Datei. Beim Gesamtpaket kopierst du den **Inhalt** von `esphome-gha/` in die Repo-Wurzel. Die Vorlage aus dem Add-on enthält die Dateien direkt auf der obersten Ebene. Nimm den gesamten versteckten Ordner `.github/` mit Workflow und lokaler Action sowie `.gitignore` mit. Führe eine bestehende `.gitignore` mit der Vorlage zusammen. Prüfe vor dem Commit, dass du keine Zugangsdaten oder privaten Gerätedateien veröffentlichst.
-2. Verwende die gleiche ESPHome-Version in Device Builder, Add-on und Action. Passe bei einer Änderung `ESP_IMAGE` im Workflow, das ESPHome-Basisimage in `bridge/Dockerfile` und `IMAGE` in `bridge/remote.py` gemeinsam an. Die Vorlage enthält als Beispiel `ghcr.io/esphome/esphome:2026.12.2`. Aktualisiere das Image mit deinem lokalen ESPHome. Ein festes Release erleichtert den Vergleich. Für empfindliche Projekte kannst du das geprüfte Image per Digest fixieren.
-3. Committe auf den Standardbranch. Die Brücke ermittelt dessen Namen automatisch. Starte unter **Actions → ESPHome Remote Build → Run workflow** den Testlauf mit leerem Feld `bridge_ip`. Die Ausgabe des Pairing-Banners bleibt auch im Test privat. Die Probe wird nur kompiliert. Flashe die Probe nicht auf ein Gerät.
-4. Lege für die App einen **Fine-grained Personal Access Token** an. Wähle nur dieses Repo und bei **Repository permissions → Actions** die Stufe **Read and write**. GitHub fügt Leserechte für Metadaten hinzu. Nutze eine begrenzte Laufzeit. Den Token nur in der lokalen App eintragen.
-
-Jede Sitzung verbraucht potenziell kostenpflichtige Runner-Minuten, auch während du auf dem gestarteten Runner wartest. Begrenze das Budget in GitHub. Nutze die Sitzung ausschließlich für Builds des zugehörigen Repository-Projekts. Der Job hat ein hartes Limit von 45 Minuten einschließlich Einrichtung und Cache-Sicherung. Nach dem Start wartet der Steuerdienst höchstens 3 Minuten auf die App. Der Workflow erstellt keine Firmware-Artefakte oder Releases. Die eigentliche Serverzeit ist auf 25 Minuten begrenzt. Die automatische Abschaltung beendet sie meist früher.
-
-## 2. Tailscale auf die beiden Endpunkte begrenzen
-
-Die App enthält ihren eigenen Tailscale-Client im Userspace-Modus. Du brauchst weder eine weitere VPN-App in HA noch Portfreigaben, MagicDNS oder Subnetz-Routing. Die Verbindung wird von der HA-Seite aufgebaut.
-
-1. Richte vorzugsweise ein separates Tailnet ein. Die Datei [examples/tailnet-policy.json](examples/tailnet-policy.json) enthält die vollständige Minimalregel für ein leeres, dediziertes Tailnet. Sie erlaubt nur **tag:esp-ha → tag:esp-ci** auf TCP 6055 für die interne Compiler-Verbindung und 6056 für die Sitzungssteuerung. In einem bestehenden Tailnet zuerst die vorhandene Policy sichern und die Regeln gezielt integrieren. Breite Freigaben wie eine Standardregel für alle Geräte wirken zusätzlich. Die beiden Tags müssen exklusiv für diese Brücke und diesen Workflow reserviert sein.
-2. Erzeuge für die HA-App einen **einmalig nutzbaren, nicht ephemeren** Tailscale-Auth-Key mit `tag:esp-ha`. Bei aktivierter Gerätefreigabe den Knoten genehmigen oder einen vorab autorisierten Schlüssel verwenden.
-3. Erstelle für GitHub einen **OAuth-Client** mit Schreibrecht auf **Auth Keys** (`auth_keys`) und ausschließlich `tag:esp-ci`. Genehmige erforderlichenfalls auch temporäre CI-Knoten. Verwende keine gemeinsam mit anderen Projekten genutzten Tags oder OAuth-Clients.
-4. Lege im privaten Repo unter **Settings → Secrets and variables → Actions** die beiden Repository-Secrets `TS_OAUTH_CLIENT_ID` und `TS_OAUTH_SECRET` an. Sie enthalten Client-ID und Client-Secret aus Schritt 3.
-
-## 3. Lokale App installieren
-
-Kopiere den kompletten Ordner [bridge](bridge/) in die Freigabe `local_apps` deiner HA-OS-Installation, zum Beispiel über Samba. Im Terminal der entsprechenden HA-App muss die Datei `/local_apps/bridge/config.yaml` vorhanden sein. Auf älteren Systemen heißt der bereitgestellte Ordner `/addons`. Es reicht, **nur** den Ordner `bridge` nach HA zu kopieren.
-
-1. Öffne in Home Assistant **Einstellungen → Apps → App-Store** und lasse die Quellen neu laden. Unter den lokalen Apps installierst du **ESPHome GitHub Bridge**.
-2. Fülle **Konfiguration** aus und speichere.
-
-| Feld | Inhalt |
+| Schritt | Daten und Zweck |
 | --- | --- |
-| `repository` | HTTPS-URL wie `https://github.com/DEIN-NAME/DEIN-REPO` oder `DEIN-NAME/DEIN-REPO`. Auch ein abschließendes `.git` oder `/` ist erlaubt. |
-| `github_token` | Der auf ein Repo begrenzte Token aus Abschnitt 1 |
-| `tailscale_authkey` | Einmaliger Schlüssel mit `tag:esp-ha` aus Abschnitt 2 |
-| `listen_lan` | Bei Bedarf auf das lokale Host-Netz beschränken, indem du die Option ausschaltest. |
-| `cache_enabled` | `true` für Toolchain- und Compiler-Cache. Zum Vergleich mit einem frischen Build auf `false` setzen. |
-| `auto_stop` | `true` für automatische Abschaltung. Für mehrere Builds mit langen Pausen kann sie deaktiviert werden. |
-| `idle_seconds` | `60` Sekunden Wartezeit vor dem ersten Build, wählbar von 15 bis 900. |
-| `esphome_slug` | `5c53de3b_esphome` für das stabile Add-on. Bei anderen Varianten die passende Kennung eintragen. |
+| Start | Die Brücke prüft das private Repo und startet per `workflow_dispatch` den Standardbranch mit Entwurfs-ID, zufälliger Kennung, öffentlichem Einmalschlüssel und Cache-Schalter. GitHub liefert die Lauf-ID. |
+| Schlüsselaustausch | Der Runner legt seinen öffentlichen Schlüssel mit Lauf-ID, Protokoll und ESPHome-Image als `hello-<run>.json` ab. Die Brücke prüft den Bot-Absender und die Zuordnung. Beide Seiten nutzen X25519 und HKDF-SHA-256 für einen gemeinsamen Schlüssel pro Auftrag. |
+| Projekt | `project.enc` enthält den relativen Pfad, das Datenverzeichnis, bei aktivem Cache die YAML-spezifischen Cache-Angaben sowie das gepackte Projekt. Der Runner lädt und entschlüsselt das Paket, prüft die Pfade und kompiliert in einem neuen Docker-Container. |
+| Logs | `log-0000.enc`, `log-0001.enc` usw. enthalten die Ausgabe in Reihenfolge. Die Brücke leitet die Zeilen an ESPHome weiter. |
+| Rückgabe | `result.enc` enthält Ergebniscode, Log-Anzahl und bei Erfolg ein Archiv aus Firmware und Metadaten. Die Brücke verifiziert das Paket. Der lokale Empfänger prüft die Dateien und stellt sie über die native ESPHome-API bereit. |
+| Abschluss | Die Brücke löscht den eigenen Entwurf. Der Runner sichert geänderte Cache-Gruppen und endet automatisch. Die Firmware kann bereits vor Ende des Cache-Uploads verfügbar sein. |
 
+Projekt, Logs und Ergebnis werden einzeln mit AES-256-GCM verschlüsselt und an den jeweiligen Dateinamen gebunden. Der private Schlüssel verlässt den jeweiligen Prozess nicht. Der GitHub-Token der Brücke wird weder im Workflow noch im Compiler-Container benötigt. Die Brücke lädt ausschließlich die Dateien dieses Auftrags. Sie legt keine Geräte-Commits an und veröffentlicht kein Release.
 
-3. Aktiviere den automatischen Start der App und öffne ihre Weboberfläche. **GitHub prüfen** bestätigt das private Repo und den aktiven Workflow. Die Schreibberechtigung wird beim ersten Start eines Runners benötigt.
-4. Nach der ersten erfolgreichen Tailscale-Anmeldung entferne den verbrauchten Auth-Key und starte die App neu. Die Tailscale-Identität bleibt in `/data/tailscaled.state` erhalten.
+**Logs und Laufzeit**
 
-## 4. In ESPHome koppeln und installieren
+Der Runner bündelt die Ausgabe alle 12 Sekunden und am Ende. Die Brücke fragt alle 5 Sekunden nach neuen Blöcken. Rechne während der Kompilierung mit bis zu etwa 17 Sekunden Verzögerung plus API-Laufzeit. Je Intervall werden höchstens 1 MiB gepuffert. Fehlt ein Block oder ist er beschädigt, leitet die Brücke spätere Blöcke weiter und zeigt einen Hinweis an. Ein beschädigtes Firmwarepaket lehnt sie ab. Der normale Actions-Log enthält Betriebsinformationen. Die eigentliche Compiler-Ausgabe wird verschlüsselt übertragen. Die zusätzliche API-Nutzung unterliegt den GitHub-Limits.
 
-1. Starte das Add-on. Es zeigt beim ersten Start den Fingerabdruck und einen Einmalschlüssel. Öffne im originalen ESPHome Device Builder **Settings → Send builds → Pair with a build server**. Der Empfänger verwendet die offizielle ESPHome-Peer-Verbindung. Eine manuelle Verbindung funktioniert auch unabhängig von der mDNS-Erkennung.
-2. Gib die **LAN-IP des HA-Hosts** und Port **16055** ein. Für einen Device Builder auf demselben HA-Host mit Host-Netz kannst du **127.0.0.1** verwenden. Bei abgelaufenem Kopplungsfenster starte die ungekoppelte Brücke neu.
-3. Vergleiche den Fingerabdruck. Nur bei Übereinstimmung den Einmalschlüssel eingeben. Warte auf die gespeicherte Kopplung und **Connected**. Dafür braucht die Brücke keine GitHub-Sitzung.
-4. Aktiviere im Device Builder die automatische Weiterleitung. Damit die Aufträge bei GitHub landen, verwende nur die Brücke als aktiven Empfänger, halte die ESPHome-Versionen gleich, wähle `exact_required` und deaktiviere `include_local_in_pool`. ESPHome kann bei Verbindungs- oder Versionsproblemen eigene Ausweichregeln anwenden. Prüfe im Build-Dialog die ausgewählte Gegenstelle.
-5. Kopiere [examples/probe.yaml](examples/probe.yaml) als Testgerät in die oberste Ebene des Device Builders. Wähle **Installieren → Manuell herunterladen**. Die Brücke sollte erst jetzt einen GitHub-Lauf anzeigen. Prüfe die Kompilierausgabe im Device Builder und lade die Firmware herunter. Flashe die Probe nicht.
-6. Warte bis zum Ende der Cache-Sicherung. Der Buildserver muss in ESPHome weiter verbunden sein. Wiederhole den Download und prüfe **Cache der YAML**. Teste ein echtes Gerät erst nach erfolgreichem Rücktransport der Firmware.
+**Ein Auftrag pro Runner**
 
-## 5. Bedienung und Grenzen
+Die Brücke verarbeitet Aufträge nacheinander. Öffnen des Installationsdialogs, Pairing und Logs ohne Kompilierung lösen keine Action aus. **Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Das setzt eine Kopplung mit 127.0.0.1 voraus. Vorabstart und Leerlaufbetrieb entfallen.
 
-**Originale Oberfläche**  
-Der lokale Dienst hält den ESPHome-Peer-Link aufrecht. Die Weboberfläche von ESPHome benötigt weder eine Browsererweiterung noch einen eigenen Button. Normale Verbindungstests, das Koppeln, Logs und die Auswahl der Installationsmethode lösen keine Action aus. Nur ein tatsächlich an die Brücke gerouteter Compile-Aufruf weckt den Runner. Das gilt auch für andere ESPHome-Funktionen, die eine Kompilierung anfordern. Bei Wiederverwendung einer vorhandenen Firmware kann die Kompilierung ganz entfallen.
+| Zeitlimit | Dauer |
+| --- | --- |
+| Warten auf Runner-Schlüssel | 10 Minuten |
+| Warten des Runners auf das Projekt | 5 Minuten |
+| Cache-Vorbereitung, Kompilierung und Ergebnis-Upload auf dem Runner | 25 Minuten |
+| Projekt-Upload bis Ergebnis-Download im Add-on | 30 Minuten |
+| Gesamter Actions-Job inklusive Einrichtung und Cache-Sicherung | 45 Minuten |
 
-**Datenweg**  
-Der Empfänger entpackt das native ESPHome-Paket. `receiver.py` leitet den Compiler-Unterprozess innerhalb des Add-ons an `compiler.py` um. Dieser sendet das Geräteprojekt über einen lokalen Unix-Socket an die Brücke. Sie prüft Lauf-ID, Tailscale-Tag, Protokoll und Image des Runners. Der Runner kompiliert in einem neuen Docker-Container ohne GitHub-Token oder Docker-Socket. Die Konsole geht zurück zum Device Builder. Die Brücke übernimmt die Flash-Images und die zugehörigen Metadaten unter denselben Pfaden. Scheitert ein Dateiaustausch, stellt die Brücke den bisherigen Stand wieder her. Wird der Compiler-Prozess dabei unterbrochen, prüft die nächste Übernahme im selben Datenordner das lokale Journal und holt die Wiederherstellung nach. Die eingebaute ESPHome-API liefert die Dateien dem sendenden Dashboard. Der Runner benötigt keinen Zugriff auf die Geräte im LAN.
+**Abbruch und Aufräumen**
 
-**Kompatibilität**  
-Die Vorlage ist auf vollständige Einzelbuilds im üblichen ESPHome-Layout ausgelegt. Das Testprojekt nutzt ESP32 mit ESP-IDF. Die interne Übertragung ist je Richtung auf 64 MiB und 4096 Dateien begrenzt. Zusätzlich gelten die Grenzen von ESPHome. Sonderpfade, andere Toolchains, Teilkompilierung, Speicheranalyse und Versionswechsel sind nicht abgedeckt. Bei Versionswechseln das Add-on neu bauen und den Test erneut durchführen. Die Brücke prüft beim Empfang auf ein eindeutiges Geräteverzeichnis, Firmware und idedata. Sie liefert keine ausführbaren Hostprogramme oder ELF-Dateien. Ein rein lokales Clean auf dem sendenden Dashboard erreicht die Brücke nicht. Achte beim Bereinigen darauf, dass der gekoppelte Remote-Server verbunden ist.
+Der Abbruch eines einzelnen Builds in ESPHome lässt wartende Aufträge bestehen. **Build abbrechen** im Add-on verwirft auch die bereits bei der Brücke wartenden Builds. Die Brücke fordert über die GitHub-API den Abbruch eines noch laufenden Auftrags an. Falls das Löschen fehlschlägt, zeigt die App eine Warnung. Vor dem nächsten Build prüft sie anhand lokal vermerkter IDs, ob der passende Entwurf noch unveröffentlicht ist, und versucht die Löschung erneut. Prüfe bei einem Prozessabsturz, einer unterbrochenen API-Antwort oder fehlenden Rechten die Workflow-Läufe und übrig gebliebene Entwürfe unter **Releases**. Ein vorhandener Auftrag lässt sich wegen der flüchtigen Schlüssel nicht per „Re-run“ fortsetzen. Starte in ESPHome neu.
 
-**Optionale Knöpfe im Add-on**  
-Mit **Runner vorab starten** kannst du den Start vorziehen. Der Leerlaufzähler beginnt erst nach der Bereitschaft des Runners und steht standardmäßig auf 60 Sekunden. **Build starten** fordert für eine ausgewählte YAML einen Build ohne Flashen über den lokalen Device Builder an. Diese Zusatzfunktion nutzt den Supervisor, den lokalen WebSocket des Device Builders und aus Sicherheitsgründen eine Kopplung an 127.0.0.1. Die normale Installation über ESPHome funktioniert auch mit einer LAN-Kopplung.
-
-**Abbruch und Zeitlimit**  
-Ein aktiver Compiler-Auftrag pausiert die Leerlaufabschaltung. Wenn die letzte Compiler-Verbindung endet, wartet die App fünf Sekunden auf weitere Aufträge. Der Empfänger hat die Build-Dateien dann lokal. Ein Abbruch im Device Builder trennt die Compiler-Verbindung. **Runner beenden** bricht den laufenden Build und alle von der Brücke bereits angenommenen Builds ab. Nur ein neuer Auftrag darf danach einen weiteren Runner starten. In der Warteschlange des sendenden Device Builders können noch Aufträge liegen, die die Brücke bislang nicht erreicht haben. Das feste Limit von 25 Minuten ab Bereitschaft kann auch einen aktiven Build abbrechen. Die Brücke wartet beim Start bis zu acht Minuten auf die Runner-Verbindung. Nach einem Abbruch kann die Cache-Sicherung ausfallen. Die GitHub-Jobanzeige beschreibt die Sitzung, das Ergebnis des einzelnen Builds steht in ESPHome.
-
-## 6. Cache und Laufzeiten prüfen
-
-### Getrennte Caches pro YAML
+## 5. Cache pro YAML und Clean Build
 
 Die Brücke identifiziert die Haupt-YAML über ihren relativen Pfad im empfangenen ESPHome-Projekt einschließlich Dashboard und Geräteordner. Der Dateiname steht als SHA-256-Hash im Schlüssel. Zwei gleichnamige Dateien in verschiedenen Projektordnern haben damit unterschiedliche Caches. Änderungen am Dateiinhalt behalten den Cache. Umbenennen oder Verschieben erzeugt einen neuen Schlüssel.
 
-Der Runner wählt den Cache erst beim Auftrag. Auch ein vorab gestarteter Runner kann mehrere YAML-Dateien nacheinander bearbeiten. Bei einem Wechsel sichert er geänderte Gruppen, entfernt die bisherigen Arbeitsdaten und lädt die passenden Archive für das nächste Gerät. Für Folgeaufträge derselben Datei kann er direkt den Arbeitsordner weiterverwenden. Die getrennte Speicherung der Toolchains erhöht den Speicherbedarf und die Downloadzeit beim ersten Build jeder YAML.
-
-Die lokale Action in `.github/actions/remote/` ruft dafür die Restore- und Save-Programme von `actions/cache` aus dem im Workflow fixierten Commit auf. Die Einträge beginnen mit `esp-v3-`. Ihre Kennung umfasst die Installation, die YAML, den letzten Clean-Stand, Docker-Image, ccache-Version, Betriebssystem, Architektur und Cache-Gruppe. Eine eindeutige Endung unterscheidet mehrere Sicherungen im selben Lauf. Die Suche nach früheren Ständen bleibt auf genau diese Kennung beschränkt.
+Die lokale Action in `.github/actions/remote/` ruft dafür die Restore- und Save-Programme von `actions/cache` aus dem im Workflow fixierten Commit auf. Die Einträge beginnen mit `esp-v3-`. Ihre Kennung umfasst die Installation, die YAML, den letzten Clean-Stand, Docker-Image, ccache-Version, Betriebssystem, Architektur und Cache-Gruppe. Eine eindeutige Endung unterscheidet die Sicherungen verschiedener Builds. Die Suche nach früheren Ständen bleibt auf genau diese Kennung beschränkt.
 
 | Gruppe | Inhalt |
 | --- | --- |
 | `tools` | Getrennte Installationspfade für ESP-IDF, Arduino auf ESP8266, SDK-NRF, Host sowie PlatformIO-Plattformen und -Pakete |
 | `objects` | Die Compiler-Objekte von ccache, einschließlich des ESP-IDF-Unterordners. Das konfigurierte Größenlimit beträgt 512 MB je ccache-Verzeichnis. |
 
-Die Sicherung berücksichtigt nur festgelegte Verzeichnisse im Mount `/cache`. Geräteprojekt und fertige Firmware liegen separat in einem temporären Verzeichnis unter `/config`. Die Kopplungsdateien bleiben in Home Assistant. Da kompilierte Objekte vertrauliche Werte enthalten können, verschlüsselt der Runner beide komprimierten Archive mit AES-256-GCM. Die App erzeugt einmal einen lokalen Hauptschlüssel in `/data/build-cache.key`. Sie leitet mit HMAC-SHA-256 je YAML und Clean-Stand einen eigenen Verschlüsselungsschlüssel ab. Der Runner erhält über die geprüfte Tailscale-Verbindung nur den jeweils benötigten Schlüssel. Weder der Schlüssel noch der GitHub-Token werden als Workflow-Eingaben versendet. Es ist kein zusätzliches GitHub-Secret für den Cache nötig.
+Die Sicherung berücksichtigt nur festgelegte Verzeichnisse im Mount `/cache`. Geräteprojekt und fertige Firmware liegen separat in einem temporären Verzeichnis unter `/config`. Die Kopplungsdateien bleiben in Home Assistant. Da kompilierte Objekte vertrauliche Werte enthalten können, verschlüsselt der Runner beide komprimierten Archive mit AES-256-GCM. Die App erzeugt einmal einen lokalen Hauptschlüssel in `/data/build-cache.key`. Sie leitet mit HMAC-SHA-256 je YAML und Clean-Stand einen eigenen Verschlüsselungsschlüssel ab. Der Runner erhält nur den benötigten abgeleiteten Schlüssel im verschlüsselten Projektpaket. Weder der Schlüssel noch der GitHub-Token werden als Workflow-Eingaben versendet. Es ist kein zusätzliches GitHub-Secret für den Cache nötig.
 
-Bei unbekanntem Schlüssel oder beschädigtem Archiv startet der Runner mit leerem Cache. Beim YAML-Wechsel und beim normalen Sitzungsende werden nur geänderte Gruppen gesichert. Der Vergleich nutzt Dateinamen und Größen, bei Werkzeugen zusätzlich Änderungszeiten. Unveränderte Stände und reine ccache-Statistikänderungen lösen normalerweise keinen Upload aus. Eine andere ESPHome-Version, ein neues Image, ein gelöschter Cache oder ein Wechsel des Schlüssels kann wieder einen vollständigen Download erfordern. GitHub kann alte Cache-Einträge entfernen und Speicher berechnen. Die Laufzeit hängt auch vom Download der Archive und der Wiederverwendbarkeit der Objekte ab.
+Bei unbekanntem Schlüssel oder beschädigtem Archiv startet der Runner mit leerem Cache. Nach einem erfolgreichen Build werden nur geänderte Gruppen gesichert. Der Vergleich nutzt Dateinamen und Größen, bei Werkzeugen zusätzlich Änderungszeiten. Unveränderte Stände und reine ccache-Statistikänderungen lösen normalerweise keinen Upload aus. Eine andere ESPHome-Version, ein neues Image, ein gelöschter Cache oder ein Wechsel des Schlüssels kann wieder einen vollständigen Download erfordern. GitHub kann alte Cache-Einträge entfernen und Speicher berechnen. Die Laufzeit hängt auch vom Download der Archive und der Wiederverwendbarkeit der Objekte ab.
 
-Bei Fehlercode, Ausnahme oder abgebrochenem Build verwirft der Runner den beschreibbaren Cache der betroffenen YAML. Der nächste Build lädt den letzten auf GitHub gesicherten Stand oder startet mit leerem Cache. Änderungen eines vorherigen erfolgreichen Builds in derselben Sitzung können dabei verloren gehen, wenn sie noch nicht hochgeladen waren. So entfällt ein zusätzlicher Upload nach jedem erfolgreichen Build.
+Bei Fehlercode, Ausnahme oder abgebrochenem Build verwirft der Runner den beschreibbaren Cache der betroffenen YAML. Der nächste Build lädt den letzten auf GitHub gesicherten Stand oder startet mit leerem Cache.
 
 ### Clean Build
 
 1. Prüfe, dass die Brücke in ESPHome als **Connected** angezeigt wird. Wähle im Gerätemenü **Clean Build Files** bzw. **Build-Dateien bereinigen**. Der Empfänger führt den normalen ESPHome-Clean aus. Erhält er `esphome clean <datei.yaml>`, meldet er die betroffene Datei an das Add-on.
-2. Das Add-on speichert sofort eine neue Kennung in `/data/cache-generations.json`. Es verwirft den Cache dieser YAML auf einem aktiven Runner und löscht über die GitHub-API die zugehörigen Toolchain- und Compiler-Einträge auf dem Standardbranch. Das gilt auch für ältere Image-Versionen. Andere YAMLs und andere Installationen bleiben erhalten. Nur ein eindeutig erkanntes `esphome clean-all` ohne Argument oder mit dem Stammverzeichnis des Empfängers setzt alle YAMLs dieser Installation zurück. Bei expliziten YAML-Pfaden bleibt das Bereinigen auf diese Dateien beschränkt. Ein gleichnamiges Argument eines anderen Programms löst keine Bereinigung aus.
+2. Das Add-on speichert sofort eine neue Kennung in `/data/cache-generations.json`. Es löscht über die GitHub-API die zugehörigen Toolchain- und Compiler-Einträge auf dem Standardbranch. Das gilt auch für ältere Image-Versionen. Andere YAMLs und andere Installationen bleiben erhalten. Nur ein eindeutig erkanntes `esphome clean-all` ohne Argument oder mit dem Stammverzeichnis des Empfängers setzt alle YAMLs dieser Installation zurück. Bei expliziten YAML-Pfaden bleibt das Bereinigen auf diese Dateien beschränkt. Ein gleichnamiges Argument eines anderen Programms löst keine Bereinigung aus.
 3. Warte auf die Clean-Bestätigung. Beim nächsten **Installieren** beginnt die Datei mit leerem Cache. Danach wird der neue Stand wiederverwendet. Ein Clean allein startet keine Action.
 4. Bei einer fehlgeschlagenen GitHub-Löschung meldet die Brücke den Fehler. Der gespeicherte neue Stand verhindert trotzdem die Wiederherstellung der alten Einträge. Prüfe die **Actions**-Schreibberechtigung und wiederhole Clean für die physische Löschung. Ein ausschließlich lokaler Clean bei getrennter Brücke kann keinen Remote-Cache löschen.
 
-**Messung ohne Heimnetz**  
-Ein manueller Workflow-Lauf mit leerem `bridge_ip` baut die App für amd64, prüft den Headless-Start, die Weiterleitung und die Rückgabe mit Testdaten, prüft bei aktiviertem Cache die Einstiegspunkte der GitHub-Action und kompiliert `examples/probe.yaml` zweimal in getrennten Verzeichnissen. Der zweite Durchgang lädt die verschlüsselten Archive aus dem ersten. Das Protokoll nennt Zeiten für Wiederherstellung, Kompilierung und Sicherung. Der Test verwendet nur lokale Archive im Runner und prüft keine Tailscale-Verbindung und keinen Upload in GitHubs Cache-Dienst.
+**Messung zwischen zwei Actions-Läufen**
 
-**Messung zwischen zwei Actions-Läufen**  
 Starte nach dem Pairing einen manuellen Download der Probe im Device Builder. Warte, bis der gesamte Workflow einschließlich Cache-Upload beendet ist. Starte dieselbe Konfiguration erneut. **Cache der YAML** zeigt die tatsächlich geladenen Gruppen. In GitHub unter **Actions → Caches** findest du die Einträge mit `esp-v3-`. Vergleiche die Laufzeiten beider Jobs einschließlich Cache-Transfer. Mit `cache_enabled: false` überspringt die Brücke Wiederherstellung und Sicherung. Vorhandene GitHub-Einträge bleiben beim Deaktivieren erhalten. Ein ausdrücklicher Clean löscht sie weiterhin.
 
-## Vertrauen und Grenzen
+## 6. Vertrauen und Grenzen
 
-- Der Runner verarbeitet das Konfigurationspaket **im Klartext**. Es kann WLAN-Passwörter, API- und OTA-Schlüssel, Zertifikate, lokale Includes oder private Komponenten enthalten. Der verschlüsselte Transport schützt nur den Weg. Verwende keine Konfiguration, deren Inhalte den HA-Host nicht verlassen dürfen.
-- Der Empfänger läuft im Add-on unter einer eigenen Benutzerkennung. Beim ersten Pairing sichert die App den Peer-Schlüssel, die Dashboard-ID und die zugelassenen Peers lokal in `/data/identity.json`. Die GitHub-VM erhält keine Kopie dieser Identität. Der Hauptschlüssel bleibt lokal. Der jeweilige YAML-Schlüssel wird über Tailscale an den Runner gesendet. Schütze die Ingress-Oberfläche, die privaten App-Daten, die auf dem Empfänger liegenden Build-Dateien und HA-Backups.
-- Erlaube nur vertrauenswürdigen Dashboards den Zugriff. Ein gekoppeltes Dashboard kann Builds auslösen und damit Runner-Minuten verbrauchen. Beschränke die Erreichbarkeit auf dein vertrauenswürdiges Netz. Das Add-on bereinigt seinen Arbeitsordner beim Start.
-- Allein die private Sichtbarkeit des Repos schützt nicht vor manipuliertem Code. Beschränke Schreibrechte, schütze den Standardbranch, prüfe Änderungen am Workflow und verwende nur vertrauenswürdige ESPHome-Komponenten. Diese können Code auf dem Build-Rechner ausführen. Die App setzt ein Tailnet mit exklusiven Tags voraus.
-- HA erhält keine eingehenden Verbindungen vom Runner. Die App bindet ihre Ingress-Seite auf `172.30.32.1:18099` und akzeptiert dort nur den Supervisor `172.30.32.2`. Die Ermittlung der Runner-Adresse benötigt eine Tailscale-IPv4. Bei anderen Installationsarten, benutzerdefinierten Netzen oder Portkonflikten ist Anpassung nötig.
-- ESPHome optimiert Remote Build für LAN-Verbindungen. Ein VPN, hohe Latenz und große Pakete können die Verbindung stören. Der Start und ein frischer Toolchain-Download können bei kleinen Geräten länger als ein lokaler Build dauern.
+- Der Runner verarbeitet das Geräteprojekt **im Klartext**. Es kann WLAN-Passwörter, OTA- und API-Schlüssel sowie private Komponenten enthalten. Nutze nur ein vertrauenswürdiges Build-Repo und geprüfte Komponenten. Personen mit Schreibrechten können den Workflow verändern. Die Verschlüsselung der Dateien setzt die Vertrauenswürdigkeit von GitHub und des Workflow-Codes voraus.
+- Der lokale Pairing-Schlüssel und der Cache-Hauptschlüssel bleiben auf Home Assistant. Schütze die privaten App-Daten und Backups. Erlaube TCP 16055 nur in einem vertrauenswürdigen Netz. Die Brücke benötigt keine Portweiterleitung aus dem Internet.
+- Die Übertragung ist je Richtung auf 64 MiB Projektdaten bzw. Firmware-Archiv und 4096 Dateien begrenzt. Die App verarbeitet Archive im Arbeitsspeicher. Große Projekte brauchen entsprechend mehr freien RAM. Unterstützt sind vollständige Einzelbuilds im üblichen ESPHome-Layout. Testprojekt ist ein ESP32 mit ESP-IDF.
+- Die Brücke ersetzt lokale Firmware samt Metadaten gemeinsam. Bei einem Schreibfehler stellt sie den vorherigen Stand wieder her. Nach einem unterbrochenen Austausch wird das Journal vor der nächsten Übernahme im selben Verzeichnis ausgewertet.
+- Runner-Minuten und GitHub-Cache können Kosten verursachen. Beschränke das Budget. Verwende diese Einrichtung nur für Builds des zugehörigen Repository-Projekts.
+
 ## Fehler eingrenzen
 
 | Symptom | Prüfung |
 | --- | --- |
-| Workflow übersprungen oder HTTP 403/404 | Ist das Repo privat, liegt die Workflow-Datei auf dem Standardbranch und gilt der Token noch? Sind Actions sowie beide verwendeten Actions freigegeben? |
-| Direktbuild nicht verfügbar | ESPHome-App-Kennung, Ingress und lokalen Device Builder prüfen. Nur die Brücke als aktiven Empfänger verwenden, automatische Weiterleitung einschalten und `exact_required` wählen. |
-| Cache bleibt leer | Prüfen, ob der erste GitHub-Job normal endete, die Action die Toolchains und Compiler-Objekte gespeichert hat und sich Image, Cache-Schlüssel oder Architektur geändert haben. |
-| Test scheitert vor dem Beispiel-Build | Prüfe Image-Tag, verfügbaren Speicher, die Unterstützung für `--remote-build-only` und das Bannerformat. Den ungefilterten Serverstart nur auf einem vertrauenswürdigen lokalen Terminal ansehen. |
-| Runner nicht erreichbar | Namen `esp-<Lauf-ID>`, Tags, Freigaben und Ports 6055/6056 kontrollieren. Tailscale-Gerätefreigabe, Token und CI-Warteschlange prüfen. Hängenden Job im Repo abbrechen. |
-| TCP-Verbindung, aber kein „Connected“ | TCP allein bestätigt keine erfolgreiche ESPHome-Kopplung. Lokalen Port, Version, Fingerabdruck und gespeicherte Kopplung prüfen. Nach einem Neustart kann der Wiederverbindungsversuch etwas dauern. |
-| Nach dem Koppeln bleibt „Offen“ stehen | Die Brücke konnte die drei Identitätsdateien nicht bestätigen. Versionen und das Speicherformat prüfen. Keine echten Secrets übertragen, bis der Test mit zwei Sitzungen erfolgreich war. |
-| Kopplung muss erneuert werden | Runner beenden, Server in ESPHome entfernen, in der Brücke **Kopplung löschen** (entfernt auch den lokalen Cache-Schlüssel), neu starten und Fingerabdruck erneut prüfen. Bei Verdacht auf Missbrauch zusätzlich Tokens widerrufen und betroffene Geräteschlüssel wechseln. |
+| HTTP 403 oder 404 | Repo privat, Token auf das richtige Repo beschränkt, beide Schreibrechte vergeben, Workflow auf Standardbranch und Actions zugelassen? |
+| Kein Runner-Schlüssel | Lauf in GitHub öffnen. Image, Berechtigungen für Release-Entwürfe und gleiche Version von Add-on und Workflow prüfen. |
+| Keine Logs | Runner-Start und Cache-Download abwarten. GitHub-API-Limits und Netzwerkzugriff auf API, Uploads und Download-Hosts prüfen. |
+| Cache bleibt leer | Ende der Cache-Sicherung abwarten. YAML-Pfad, Image, ccache und Schlüsseldaten auf Änderungen prüfen. |
+| Kopplung scheitert | Lokalen Port, Fingerabdruck und gespeicherte Identität überprüfen. Kopplung löschen entfernt auch den lokalen Cache-Hauptschlüssel. |
 
 ## Entwicklung
 
 | Modul | Aufgabe |
 | --- | --- |
-| `bridge/session.py` | `BuildSession` nimmt Aufträge an, steuert die Warteschlange und beendet die Sitzung manuell oder bei Leerlauf. |
-| `bridge/remote.py` | `Remote` startet und prüft GitHub-Läufe. `Runner` kapselt die Steuer- und Datenkanäle über Tailscale. |
+| `bridge/session.py` | `BuildSession` nimmt Aufträge an, steuert die Warteschlange und verarbeitet Abbrüche. |
+| `bridge/remote.py` | `Remote` startet den Lauf, ruft Logs ab und verwaltet den Entwurf. |
+| `bridge/github_api.py` und `bridge/exchange.py` | Die GitHub-API, Entwürfe und verschlüsselten Dateien werden auf beiden Seiten gleich behandelt. |
 | `build_cache.py` | `Workspace.for_build()` stellt ein isoliertes Projekt und den Cache bereit. Erst `commit()` und das fehlerfreie Verlassen des Kontexts erlauben die Sicherung. |
 | `bridge/transfer.py` | `FirmwareStore.publish()` prüft das Archiv und übernimmt Firmware und Metadaten unter einer gemeinsamen Sperre. |
 | `bridge/command.py` | `ESPHomeCommand.parse()` prüft Programmeinstieg, Unterbefehl und Argumente vor der Umleitung. |
@@ -183,7 +160,7 @@ node tests/ui.cjs
 node tests/cache_action.cjs
 ```
 
-Die Tests simulieren GitHub, Tailscale und den ESPHome-Container. In Umgebungen ohne Unix-Sockets verwendet der Test für diese eine Strecke TCP-Loopback. Sie prüfen echte lokale TCP-Verbindungen, zwei Sitzungen, das Speichern und Wiederherstellen der Identität, die Auswahl der Gegenstelle sowie die Ingress- und Bedienlogik. Sie emulieren keinen vollständigen ESPHome-Handshake.
+Die Tests simulieren die GitHub-API per lokalem HTTP-Server, den GitHub-Cache und die Kompilierung. Sie verwenden echte lokale Verbindungen, Schlüssel, verschlüsselte Pakete und temporäre Verzeichnisse. In eingeschränkten Umgebungen kann die Teststrecke für den Unix-Socket auf TCP-Loopback ausweichen.
 
 ## Dokumentation der verwendeten Schnittstellen
 
@@ -193,5 +170,5 @@ Die Tests simulieren GitHub, Tailscale und den ESPHome-Container. In Umgebungen 
 - [GitHub REST API für Workflow-Starts](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event) und [Nutzungsbedingungen für Actions](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)
 - [GitHub-API zum Auflisten und Löschen der Caches](https://docs.github.com/en/rest/actions/cache) und [ESPHome CLI](https://esphome.io/guides/cli/)
 - [GitHub-Abhängigkeitscache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching), [ESP-IDF](https://esphome.io/guides/esp_idf/) und [ESPHome-WebSocket-API](https://github.com/esphome/device-builder/blob/main/docs/API.md)
-- [Tailscale GitHub Action](https://tailscale.com/docs/integrations/github/github-action) und [Grants](https://tailscale.com/docs/features/access-control/grants/grants-explained)
+- [GitHub Releases](https://docs.github.com/en/rest/releases/releases), [Release Assets](https://docs.github.com/en/rest/releases/assets) und [API-Limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 - [Lokale Home-Assistant-App](https://contributors.home-assistant.io/apps/first-app/) und [Ingress](https://developers.home-assistant.io/docs/apps/presentation/)

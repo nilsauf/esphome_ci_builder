@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.5.1
+# ESPHome GitHub Bridge 0.6.0
 
 Das Add-on nimmt Builds von ESPHome entgegen und startet GitHub Actions bei Bedarf. Der GitHub-Runner verarbeitet das Konfigurationspaket mit den für die Firmware benötigten Geheimnissen.
 
@@ -18,10 +18,10 @@ Du kannst die App bereits ohne Repo-URL und Token starten. Öffne die Weboberfl�
 | `.github/actions/remote/` | Lokale Action mit `action.yml`, `main.cjs` und `cache.cjs` |
 | `runner.py` und `build_cache.py` | Compiler-Steuerung und Cache pro YAML |
 | `bridge/` | Vollständiges Add-on für den Testbuild. Die enthaltene `repo-assets.zip` bleibt unverändert. |
-| `examples/` | `probe.yaml` für den Test und `tailnet-policy.json` als Beispielregel |
+| `examples/` | `probe.yaml` für den Test |
 | `.gitignore`, `README.md`, `tests/` | Ausschlüsse, Dokumentation und Tests |
 
-Alternativ kannst du mit Git und der GitHub CLI ein neues privates Repo erstellen. Öffne dafür ein Terminal im frisch entpackten Ordner der Vorlage. Melde dich über `gh auth login --scopes workflow` an und erlaube GitHub CLI den Git-Zugriff. Verwende für den Upload dein eigenes GitHub-Konto mit Schreibrecht für Workflows. Der spätere Add-on-Token dient nur der Steuerung der Actions.
+Alternativ kannst du mit Git und der GitHub CLI ein neues privates Repo erstellen. Öffne dafür ein Terminal im frisch entpackten Ordner der Vorlage. Melde dich über `gh auth login --scopes workflow` an und erlaube GitHub CLI den Git-Zugriff. Verwende für den Upload dein eigenes GitHub-Konto mit Schreibrecht für Workflows. Der Add-on-Token steuert später die Actions und den Dateiaustausch über Release-Entwürfe.
 
 ```sh
 git init -b main
@@ -38,30 +38,23 @@ gh repo create esphome-build --private --source=. --remote=origin --push
 
 ### 2. Repo testen
 
-Öffne in GitHub **Actions → ESPHome Remote Build → Run workflow**. Wähle den Standardbranch und lass `bridge_ip` leer. Der Test baut das Add-on und kompiliert die ESP32-Probe zweimal. Du brauchst dafür keine Tailscale-Zugangsdaten. Die Action verbraucht Runner-Minuten. Bei fehlendem Workflow prüfe den Dateipfad, den Standardbranch und die Actions-Freigabe. Verwende für das Dashboard, die Brücke und den Runner dieselbe ESPHome-Version.
+Öffne **Actions → ESPHome Remote Build → Run workflow** im privaten Repo. Wähle den Standardbranch. Lass die drei Textfelder `release_id`, `channel` und `bridge_public` leer. Der Selbsttest legt einen Release-Entwurf mit verschlüsselten Testdaten an, liest ihn zurück und löscht ihn. Er baut außerdem das Add-on und kompiliert die ESP32-Probe zweimal. Der Test verbraucht Runner-Minuten. Der eingebaute Workflow-Token braucht Schreibzugriff auf Releases. Die Workflow-Datei fordert `contents: write` an. Prüfe bei Fehlern auch die Organisationsrichtlinien.
 
-### 3. Tailscale und GitHub-Secrets
+### 3. GitHub-Token erstellen
 
-1. Richte eine Tailscale-Regel von `tag:esp-ha` zu `tag:esp-ci` für TCP 6055 und 6056 ein. Nutze `examples/tailnet-policy.json` als Vorlage. In bestehende Richtlinien nur die passenden Regeln integrieren. Prüfe, ob weitere Regeln den Zugriff ausweiten.
-2. Erstelle in der Tailscale-Verwaltung unter **Trust credentials** einen OAuth-Client mit **Auth Keys → Write** und `tag:esp-ci`.
-3. Lege unter **Settings → Secrets and variables → Actions → New repository secret** die Client-ID als `TS_OAUTH_CLIENT_ID` und das Client-Secret als `TS_OAUTH_SECRET` an.
-4. Erstelle einen einmaligen, nicht ephemeren Auth-Key mit `tag:esp-ha` für die App. Falls dein Tailnet Gerätefreigaben verlangt, genehmige beide Knoten.
-5. Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/personal-access-tokens/new) nur für das private Repo. Er braucht **Repository permissions → Actions → Read and write**. Speichere den Token ausschließlich in der App-Konfiguration.
+Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/personal-access-tokens/new) für genau dieses private Repo. Aktiviere **Actions → Read and write** für Builds und Clean sowie **Contents → Read and write** für die unveröffentlichten Release-Entwürfe. Der Token hat auch Schreibzugriff auf Repo-Inhalte. Bewahre ihn ausschließlich in der App-Konfiguration auf. Ein zusätzliches Konto, manuelle Actions-Secrets und eine öffentliche Portfreigabe sind nicht erforderlich.
 
 ## Konfiguration
 
 | Option | Inhalt |
 | --- | --- |
-| `repository` | `https://github.com/DEIN-NAME/DEIN-REPO` oder die Kurzform `DEIN-NAME/DEIN-REPO` |
-| `github_token` | Fine-grained Personal Access Token nur für dieses Repo mit **Actions → Read and write** |
-| `tailscale_authkey` | Einmaliger, nicht ephemerer Auth-Key mit **tag:esp-ha**. Nach der ersten Anmeldung entfernen. |
-| `listen_lan` | Standardmäßig aktiv. TCP 16055 auf allen IPv4-Schnittstellen des Hosts. Ausschalten für Zugang nur über 127.0.0.1. |
-| `cache_enabled` | Standardmäßig aktiv. Toolchains und Compiler-Objekte pro YAML getrennt verschlüsselt zwischenspeichern. |
-| `auto_stop` | Standardmäßig aktiv. Nach erkannten Aufträgen oder bei Leerlauf beenden. |
-| `idle_seconds` | Wartezeit vor dem ersten Auftrag, standardmäßig 60 Sekunden. Erlaubt sind 15 bis 900 Sekunden. |
+| `repository` | `https://github.com/DEIN-NAME/DEIN-REPO` oder `DEIN-NAME/DEIN-REPO` |
+| `github_token` | Auf das Build-Repo beschränkter Token mit beiden Schreibrechten |
+| `listen_lan` | Standardmäßig aktiv. TCP 16055 im LAN. Ausschalten für Zugang nur über 127.0.0.1. |
+| `cache_enabled` | Toolchains und Compiler-Objekte pro YAML getrennt und verschlüsselt sichern. |
 | `esphome_slug` | Kennung des lokalen Device Builders. Standard ist `5c53de3b_esphome`. |
 
-Speichere die Einstellungen und starte die App neu. **GitHub prüfen** liest das Repo und den Workflow. Bei der ersten Kompilierung wird die Action ausgelöst. Entferne nach erfolgreicher Tailscale-Anmeldung den verbrauchten Auth-Key und starte die App neu.
+Speichere die Einstellungen und starte die App neu. **GitHub prüfen** liest Repo, Workflow und Releases. Der erste Build prüft den Schreibzugriff.
 
 ## Einmal koppeln
 
@@ -69,18 +62,20 @@ Speichere die Einstellungen und starte die App neu. **GitHub prüfen** liest das
 2. Vergleiche den Fingerabdruck und gib den Einmalschlüssel aus der App nur bei Übereinstimmung ein. Bei abgelaufenem Kopplungsfenster starte die ungekoppelte App neu.
 3. Aktiviere die automatische Weiterleitung, wähle nur diese Brücke als aktiven Empfänger, setze die Versionsregel auf `exact_required` und deaktiviere den lokalen Pool. Device Builder, Add-on und Workflow brauchen dieselbe ESPHome-Version.
 
-## Update von 0.4.0 oder 0.5.0
+## Installieren und Logs verfolgen
 
-Beende die Sitzung. Aktualisiere im privaten Repo gemeinsam `runner.py`, `build_cache.py` und das vollständige Verzeichnis `bridge/` inklusive `repo-assets.zip`. Ersetze den lokalen Add-on-Ordner durch die neue Version von `bridge/` und baue das Add-on neu. Die bestehende Kopplung und die gespeicherten YAML-Caches bleiben verwendbar.
+Wähle im ursprünglichen ESPHome Device Builder **Installieren → Manuell herunterladen** für `examples/probe.yaml`. Flashe die Probe nicht. Erst ein echter Kompilierauftrag startet einen Runner. Die Installation eines echten Geräts über OTA oder USB bleibt bei ESPHome.
 
-## Installieren
+Das Add-on erstellt pro Build einen unveröffentlichten Release-Entwurf. Es tauscht mit dem Runner öffentliche Einmalschlüssel aus. Projekt, Log-Blöcke und Firmware werden verschlüsselt als Dateien dieses Entwurfs übertragen. Compiler-Logs erscheinen in ESPHome blockweise. Der Runner bündelt die Ausgabe alle 12 Sekunden, die Brücke fragt alle 5 Sekunden nach neuen Dateien. Die Brücke löscht den Entwurf nach der Übertragung. Der Runner beendet sich nach dem Build und der Cache-Sicherung automatisch.
 
-Wähle im originalen ESPHome **Installieren**. Zum Test zuerst die Probe aus dem Repo manuell herunterladen. Der lokale Server bleibt verbunden. Sobald er einen Kompilierauftrag erhält, startet GitHub automatisch. Der Device Builder übernimmt die lokale Installation.
-
-- **Runner vorab starten** ist optional. Der Leerlaufzähler pausiert bei laufenden Aufträgen. Das Zeitlimit von 25 Minuten gilt auch bei laufendem Build. Nach fünf Sekunden ohne Folgeauftrag kann der Runner den Cache sichern und sich beenden.
 - **Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Diese Zusatzfunktion setzt eine Kopplung mit 127.0.0.1 voraus.
-- **Runner beenden** bricht auch die bereits bei der Brücke wartenden Builds ab. Ein neuer Auftrag kann wieder automatisch starten.
-- **Kopplung löschen** entfernt auch den lokalen Cache-Schlüssel.
+- **Build abbrechen** verwirft auch die bereits bei der Brücke wartenden Builds. Ein Abbruch im Device Builder betrifft nur den jeweiligen Auftrag.
+- **Kopplung löschen** entfernt auch den lokalen Cache-Hauptschlüssel.
+- Bei einer Warnung zur Löschung prüfe **Releases** und **Actions**. Die App versucht vor dem nächsten Build erneut, ihre bekannten Entwürfe zu entfernen. Starte fehlgeschlagene Läufe über ESPHome neu.
+
+## Update von 0.5.x
+
+Beende laufende Builds und sichere die Add-on-Daten. Ersetze den Workflow, die lokale Action, `runner.py`, `build_cache.py` und den vollständigen Ordner `bridge/` im privaten Repo. Aktualisiere das lokale Add-on mit dem gesamten Ordner `bridge/` und baue es neu. Füge dem Token das Contents-Schreibrecht hinzu. Entferne alte VPN- und Leerlaufoptionen sowie die alten OAuth-Secrets. Kopplung und gespeicherte YAML-Caches bleiben verwendbar.
 
 ## Cache pro Datei und Clean Build
 

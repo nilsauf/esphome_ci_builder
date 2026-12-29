@@ -5,21 +5,15 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import build_cache
 import runner
-from bridge import remote, app, common as c
+from bridge import app, common as c, github_api as gh, exchange as x
 
-HA = "100.72.7.11"
-CI = "100.72.7.12"
 RID = 13579
-STATUS = {"BackendState": "Running", "Self": {"TailscaleIPs": [HA]},
-          "Peer": {"a": {"Tags": ["tag:esp-ci"], "HostName": f"esp-{RID}",
-                         "TailscaleIPs": [CI]}}}
 
 
 def fixture():
@@ -59,24 +53,25 @@ class State(unittest.TestCase):
             (p / c.NAMES[1]).symlink_to(p / "secret")
             self.assertRaises(OSError, c.snapshot, p)
 
-    def test_only_intended_runner(self):
-        self.assertEqual(c.find_runner(STATUS, RID), CI)
-        self.assertIsNone(c.find_runner(STATUS, RID+1))
-        bad = json.loads(json.dumps(STATUS))
-        bad["Peer"]["a"]["Tags"] = ["tag:other"]
-        self.assertIsNone(c.find_runner(bad, RID))
-        bad["Peer"] = {"x": STATUS["Peer"]["a"], "y": STATUS["Peer"]["a"]}
-        self.assertRaises(ValueError, c.find_runner, bad, RID)
-        self.assertRaises(ValueError, c.tail_ip, "127.0.0.1")
-        self.assertRaises(ValueError, c.tail_ip, "192.168.0.1")
+    def test_download_redirect_is_restricted(self):
+        for url in ("http://release-assets.githubusercontent.com/file",
+                    "https://githubusercontent.com.other.org/file",
+                    "https://evil@release-assets.githubusercontent.com/file",
+                    "https://api.github.com/repos/a/b", "file:///tmp/cache"):
+            self.assertRaises(c.Problem, gh.signed_url, url)
+        url = "https://release-assets.githubusercontent.com/files/a?signature=example"
+        self.assertEqual(gh.signed_url(url), url)
 
-    def test_only_tagged_ha(self):
-        s = {"Self": {"TailscaleIPs": [CI]},
-             "Peer": {"x": {"Tags": ["tag:esp-ha"], "TailscaleIPs": [HA]}}}
-        self.assertEqual(runner.check_peer(s, HA), CI)
-        self.assertRaises(ValueError, runner.check_peer, s, CI)
-        s["Peer"]["x"]["Tags"] = []
-        self.assertRaises(ValueError, runner.check_peer, s, HA)
+    def test_draft_must_match_private_job(self):
+        api = gh.GitHub("test/esp", "token")
+        name = "esp-build-" + "0"*32
+        draft = gh.Draft(api, 42, name)
+        row = dict(id=42, name=name, draft=True,
+                   upload_url="https://uploads.github.com/repos/test/esp/releases/42/assets{?name,label}")
+        self.assertIs(draft.verify(row), draft)
+        for override in (dict(id=41), dict(name="foreign"), dict(draft=False),
+                         dict(upload_url="https://uploads.github.com.evil.example/repos/test/esp")):
+            self.assertRaises(c.Problem, draft.verify, {**row, **override})
 
     @patch.dict(os.environ, {"ESP_IMAGE": "test"})
     def test_container_isolation(self):
@@ -95,15 +90,17 @@ class State(unittest.TestCase):
 class Protocol(unittest.IsolatedAsyncioTestCase):
     async def test_dispatch(self):
         b = app.Bridge({})
-        b.remote.branch = AsyncMock(return_value="main")
         b.remote.github = AsyncMock(return_value={"workflow_run_id": RID})
-        run_id = await b.remote.dispatch(HA)
+        name = "esp-build-" + "a"*32
+        draft = gh.Draft(b.remote.api, 123, name)
+        public = x.KeyPair().public
+        self.assertEqual(await b.remote.dispatch("main", draft, public), RID)
         b.remote.github.assert_awaited_once_with("POST", "workflows/esphome-remote.yml/dispatches",
-                                         {"ref":"main", "inputs":{"bridge_ip": HA, "use_cache": True}})
-        self.assertEqual(run_id, RID)
+            {"ref":"main", "inputs":{"channel":name, "release_id":"123",
+                                      "bridge_public":public, "use_cache":True}})
         b.remote.github.return_value = {}
-        with self.assertRaises(app.Problem):
-            await b.remote.dispatch(HA)
+        with self.assertRaises(c.Problem):
+            await b.remote.dispatch("main", draft, public)
 
     async def test_ingress(self):
         b = app.Bridge({"github_token": "do-not-show"})
@@ -118,40 +115,33 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(app.web.HTTPForbidden):
             await b.handle(req)
 
-    async def test_invalid_run_never_receives_state(self):
-        r = asyncio.StreamReader()
-        r.feed_data(b'{"run_id":6}\n')
-        @asynccontextmanager
-        async def fake(*_):
-            yield r, None
-        b = app.Bridge({})
-        b.remote.github = AsyncMock(return_value={"status":"in_progress"})
-        with patch.object(remote, "netcat", fake), patch.object(
-                remote, "ts", AsyncMock(return_value=json.dumps(STATUS))):
-            with self.assertRaises(app.Problem):
-                async with b.remote.connect(RID):
-                    self.fail("unexpected runner accepted")
+    async def test_foreign_uploader_never_receives_project(self):
+        api = gh.GitHub("test/esp", "token")
+        api.api = AsyncMock()
+        draft = gh.Draft(api, 42, "esp-build-" + "1"*32)
+        with self.assertRaises(c.Problem):
+            await draft.get({"uploader":{"login":"other"},"id":2,"size":12}, 128, from_runner=True)
+        api.api.assert_not_awaited()
 
-    async def test_tcp_relay(self):
-        async def echo(r, w):
-            while data := await r.read(4096):
-                w.write(data)
-                await w.drain()
-            w.close()
-
-        async with await asyncio.start_server(echo, "127.0.0.1", 0) as target:
-            async def proxy(r, w):
-                r2, w2 = await asyncio.open_connection(*target.sockets[0].getsockname())
-                await c.relay(r, w, r2, w2)
-            async with await asyncio.start_server(proxy, "127.0.0.1", 0) as server:
-                r, w = await asyncio.open_connection(*server.sockets[0].getsockname())
-                data = os.urandom(256*1024)
-                w.write(data)
-                await w.drain()
-                self.assertEqual(await asyncio.wait_for(r.readexactly(len(data)), 4), data)
-                w.close()
-                await w.wait_closed()
-                await asyncio.sleep(.05)
+    async def test_job_and_filename_bound_encryption(self):
+        draft = gh.Draft(gh.GitHub("test/esp", "token"), 42, "esp-build-" + "1"*32)
+        draft.put = AsyncMock()
+        a, b = x.KeyPair(), x.KeyPair()
+        tx = a.connect(b.public, draft, RID, "image", True)
+        rx = b.connect(a.public, draft, RID, "image", True)
+        await tx.put(x.PROJECT, b"private input")
+        raw = draft.put.await_args.args[1]
+        self.assertNotIn(b"private input", raw)
+        draft.get = AsyncMock(return_value=raw)
+        files = {x.PROJECT:{}, x.RESULT:{}}
+        self.assertEqual(await rx.read(files, x.PROJECT), b"private input")
+        with self.assertRaises(c.Problem):
+            await rx.read(files, x.RESULT)
+        with self.assertRaises(c.Problem):
+            await b.connect(a.public, draft, RID+1, "image", True).read(files, x.PROJECT)
+        draft.get.return_value = raw[:-1]
+        with self.assertRaises(c.Problem):
+            await rx.read(files, x.PROJECT)
 
     async def test_native_receiver_without_github(self):
         # Capture the actual command line, then simulate the documented first

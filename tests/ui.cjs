@@ -13,14 +13,13 @@ async function fetch(url,opt) {
   if(url === './devices') return {ok:true,json:async()=>({devices:['probe.yaml']})};
   if(url === './build') {
     assert.equal(JSON.parse(opt.body).configuration,'probe.yaml');
-    Object.assign(s,{active:true,ready:true,cache:'Toolchains, Compiler'});
+    Object.assign(s,{active:true,ready:true,cache:'Toolchains, Compiler',countdown:1800,run:100,banner:''});
   }
   if(url !== './status') {
     assert.equal(opt.method,'POST');
     assert.equal(opt.headers['X-Bridge-CSRF'],s.csrf);
   }
-  if(url === './start') Object.assign(s,{active:true, ready:true, countdown:1500,run:100,
-    banner:'',message:'GitHub-Compiler bereit'});
+
   if(url === './stop') Object.assign(s,{active:false,ready:false,banner:'',countdown:0});
   return {ok:true, json:async()=>s};
 }
@@ -30,9 +29,9 @@ vm.runInNewContext(script,ctx);
 const flush = () => new Promise(resolve=>setImmediate(resolve));
 (async () => {
   await flush();
-  assert.equal(els.start.disabled,false);
+  assert.equal(els.start,undefined);
   assert.equal(els.workflowLink.href,'https://github.com/user/esp/actions/workflows/esphome-remote.yml');
-  assert.equal(els.secretsLink.href,'https://github.com/user/esp/settings/secrets/actions');
+  assert.equal(els.releasesLink.href,'https://github.com/user/esp/releases');
   assert.equal(!!els.setup.open,false);
   assert.equal(els.receiver.textContent,'Bitte koppeln');
   assert.match(els.endpoint.textContent,/HA-IP.*16055/);
@@ -40,16 +39,17 @@ const flush = () => new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(paths,['./status']);
   s.paired=true;
   s.receiver='Bereit für Installieren';
-  els.start.onclick();
+  els.device.value='probe.yaml';
+  els.build.onclick();
   await flush();
-  assert.equal(els.time.textContent,'25 min 00 s');
+  assert.equal(els.time.textContent,'30 min 00 s');
   assert.equal(els.receiver.textContent,'Bereit für Installieren');
   assert.equal(els.run.href,'https://github.com/user/esp/actions/runs/100');
   els.stop.onclick();
   await flush();
   assert.equal(els.box.hidden,true);
   assert.equal(els.banner.textContent,'');
-  assert.deepEqual(paths,['./status','./start','./stop','./devices']);
+  assert.deepEqual(paths,['./status','./build','./stop','./devices']);
   s.lan=false;
   els.check.onclick();
   await flush();
@@ -74,7 +74,7 @@ const flush = () => new Promise(resolve=>setImmediate(resolve));
   await flush();
   assert.equal(els.setup.open,true);
   assert.equal(els.workflowLink.hidden,true);
-  assert.equal(els.secretsLink.hidden,true);
+  assert.equal(els.releasesLink.hidden,true);
   els.toStatus.onclick();
   await poll();
   assert.equal(els.setup.open,false);

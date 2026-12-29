@@ -4,19 +4,10 @@ configuration:
     description: "Die Weboberfläche bietet eine Anleitung und eine ZIP-Vorlage. Danach hier die private Repo-URL eintragen."
   github_token:
     name: GitHub-API-Token
-    description: "Fine-grained Personal Access Token nur für dieses Repo mit Actions-Lese- und Schreibzugriff."
-  tailscale_authkey:
-    name: Tailscale-Auth-Key
-    description: "Einmaliger Schlüssel mit tag:esp-ha. Nach erster Anmeldung entfernen."
+    description: "Fine-grained Personal Access Token nur für dieses Repo mit Lese- und Schreibzugriff auf Actions und Contents."
   cache_enabled:
     name: Verschlüsselten Build-Cache verwenden
     description: "Toolchains und Compiler-Objekte pro YAML getrennt speichern. Clean löscht beide Gruppen für die ausgewählte YAML."
-  auto_stop:
-    name: Automatisch beenden
-    description: "Nach Abschluss aller erkannten Aufträge oder nach Leerlauf beenden."
-  idle_seconds:
-    name: Leerlauf in Sekunden
-    description: "Wartezeit vor dem ersten Auftrag. Bei einem laufenden Auftrag pausiert der Timer."
   esphome_slug:
     name: Kennung der ESPHome-App
     description: "Standard für den stabilen Device Builder ist 5c53de3b_esphome."
