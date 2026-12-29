@@ -8,6 +8,8 @@ ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Build
 
 ## Set up your build repository
 
+The [public app repository](https://github.com/nilsauf/esphome_ci_builder#install-the-add-on) supplies ESPHome CI Builder to the Home Assistant app store. Start the add-on with the default settings and select **Open web UI**. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
+
 ### 1. Download the template
 
 Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. If you already have the full release ZIP, open its `esphome_ci_builder/` folder instead.
@@ -87,8 +89,8 @@ Device Builder, the add-on, and the remote build must use the same ESPHome versi
 
 1. In the repository, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. The updater uses the built-in `GITHUB_TOKEN`. It never approves or merges a pull request.
 2. **Update ESPHome** checks for a newer stable release daily at 05:23 UTC. To check now, select **Actions → Update ESPHome → Run workflow** on the default branch. The workflow opens or refreshes one pull request from `automation/update-esphome` with both image references, both guides, and the refreshed template.
-3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait until the matching Device Builder version is available before merging.
-4. After merging, copy the updated `bridge/` files to Home Assistant, rebuild the add-on, and update Device Builder to match. Repeat the workflow self-test and manual download checks above.
+3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait for a matching Device Builder release. If you installed from the app store, also wait for an ESPHome CI Builder release that uses the same ESPHome version.
+4. Merge the private build repository update and update Device Builder. For an app store installation, update **ESPHome CI Builder** in Home Assistant. For a local installation, copy the updated `bridge/` files to Home Assistant and rebuild the add-on. Repeat the workflow self-test and manual download checks above.
 
 To manage updates yourself, disable **Update ESPHome** in Actions. From the repository root, run `python3 -B .github/scripts/update_esphome.py YYYY.M.P` with the desired stable version, then run `python3 -B bridge/repo_template.py` and review the changes.
 

@@ -147,7 +147,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <li><h3>Test the workflow</h3>
 <p>In your private repository, open <b>Actions → ESPHome Remote Build → Run workflow</b>. Select the default branch. Leave all three text fields empty, including <code>release_id</code>. Keep the 45-minute timeout. The self-test uploads encrypted sample data to a draft release, reads it back and deletes the draft. It builds the add-on and compiles the ESP32 probe twice. This uses runner minutes.</p>
 <p>If the workflow is missing, check that Actions is enabled and <code>.github/workflows/</code> is in the repository root. GitHub needs the extracted files.</p>
-<p>For daily ESPHome update pull requests, enable <b>Allow GitHub Actions to create and approve pull requests</b> under <b>Settings → Actions → General → Workflow permissions</b>. Review the tests before merging. Rebuild the add-on and update Device Builder to match.</p>
+<p>For daily ESPHome update pull requests, enable <b>Allow GitHub Actions to create and approve pull requests</b> under <b>Settings → Actions → General → Workflow permissions</b>. Review the tests and wait for matching releases before merging. Update Device Builder and the add-on together. Rebuild the add-on only for a local installation.</p>
 <a id="workflowLink" hidden target="_blank" rel="noreferrer">Open workflow ↗</a>
 </li>
 <li><h3>Configure GitHub access</h3>

@@ -10,9 +10,22 @@ ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Build
 
 ## Install the add-on
 
-Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esphome_ci_builder/` on Home Assistant OS. Check that `/local_apps/esphome_ci_builder/config.yaml` exists. Older installations use `/addons` for local apps. Reload the app store, install **ESPHome CI Builder** from the local apps, and enable **Start on boot**. The add-on supports amd64 and aarch64.
+On Home Assistant OS (amd64 or aarch64), use this button to add the public ESPHome CI Builder repository to the app store.
 
-You can start the add-on with the default settings to download the repository template. The token is only needed when you connect to GitHub.
+[![Add the ESPHome CI Builder repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnilsauf%2Fesphome_ci_builder)
+
+1. Select **Add** in Home Assistant. If the button doesn't open the dialog, go to **Settings → Apps → Install app → ⋮ → Repositories**, enter `https://github.com/nilsauf/esphome_ci_builder`, and select **Add**.
+2. Find **ESPHome CI Builder** in the app store and select **Install**. Home Assistant builds the add-on on your device.
+3. Enable **Start on boot**, select **Start**, then **Open web UI**.
+
+You can download the template with the default settings. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
+
+<details>
+<summary>Install a local copy for development</summary>
+
+Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esphome_ci_builder/` on Home Assistant OS. Check that `/local_apps/esphome_ci_builder/config.yaml` exists. Older installations use `/addons` for local apps. In the app store, select **⋮ → Check for updates**, then install **ESPHome CI Builder** under **Local apps**. Stop any other copy before starting this one so the ports are available.
+
+</details>
 
 ## Set up your build repository
 
@@ -95,8 +108,8 @@ Device Builder, the add-on, and the remote build must use the same ESPHome versi
 
 1. In the repository, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. The updater uses the built-in `GITHUB_TOKEN`. It never approves or merges a pull request.
 2. **Update ESPHome** checks for a newer stable release daily at 05:23 UTC. To check now, select **Actions → Update ESPHome → Run workflow** on the default branch. The workflow opens or refreshes one pull request from `automation/update-esphome` with both image references, both guides, and the refreshed template.
-3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait until the matching Device Builder version is available before merging.
-4. After merging, copy the updated `bridge/` files to Home Assistant, rebuild the add-on, and update Device Builder to match. Repeat the workflow self-test and manual download checks above.
+3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait for a matching Device Builder release. If you installed from the app store, also wait for an ESPHome CI Builder release that uses the same ESPHome version.
+4. Merge the private build repository update and update Device Builder. For an app store installation, update **ESPHome CI Builder** in Home Assistant. For a local installation, copy the updated `bridge/` files to Home Assistant and rebuild the add-on. Repeat the workflow self-test and manual download checks above.
 
 To manage updates yourself, disable **Update ESPHome** in Actions. From the repository root, run `python3 -B .github/scripts/update_esphome.py YYYY.M.P` with the desired stable version, then run `python3 -B bridge/repo_template.py` and review the changes.
 
@@ -251,6 +264,8 @@ To compare cold and warm runs, wait for the first workflow's cache upload to com
 
 ## Development
 
+Home Assistant reads `repository.yaml` from the public repository and discovers the add-on in `bridge/config.yaml`. The private build template omits the store manifest. For each public release, increase the add-on version in `bridge/config.yaml` so Home Assistant can offer the update. Keep the dashboard footer and both guides in sync.
+
 | Module | Responsibility |
 | --- | --- |
 | `bridge/app.py` and `bridge/receiver.py` | Serve the dashboard through Home Assistant Ingress and run the local ESPHome receiver. |
@@ -291,7 +306,7 @@ The tests simulate the GitHub API on a local HTTP server, GitHub caching, and co
 
 ## Reference documentation
 
-- [Home Assistant app configuration](https://contributors.home-assistant.io/apps/reference/configuration/), [local apps](https://contributors.home-assistant.io/apps/first-app/), and [Ingress](https://developers.home-assistant.io/docs/apps/presentation/)
+- [Home Assistant app repositories](https://contributors.home-assistant.io/apps/guides/repository/), [app configuration](https://contributors.home-assistant.io/apps/reference/configuration/), [local apps](https://contributors.home-assistant.io/apps/first-app/), and [Ingress](https://developers.home-assistant.io/docs/apps/presentation/)
 - [ESPHome Device Builder pairing](https://github.com/esphome/device-builder#send-builds-to-another-dashboard), [receiver architecture](https://github.com/esphome/device-builder/blob/main/docs/ARCHITECTURE.md), and [WebSocket API](https://github.com/esphome/device-builder/blob/main/docs/API.md)
 - [ESPHome bundles and secrets](https://esphome.io/blog/2026/04/15/esphome-2026-4/), [compiler processes](https://esphome.io/components/esphome/), [ESP-IDF](https://esphome.io/guides/esp_idf/), and [ESPHome CLI](https://esphome.io/guides/cli/)
 - [GitHub workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), [workflow contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts), and [Actions terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)

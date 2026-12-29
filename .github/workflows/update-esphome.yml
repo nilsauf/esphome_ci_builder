@@ -60,7 +60,8 @@ jobs:
             Updates the add-on and remote builds to [ESPHome ${{ steps.release.outputs.version }}](https://github.com/esphome/esphome/releases/tag/${{ steps.release.outputs.version }}) and refreshes the downloadable template.
 
             Review the test results and confirm that Device Builder has a matching release before merging.
-            After merging, rebuild the add-on, update Device Builder, and run the ESPHome Remote Build self-test.
+            If you installed from the app store, check for a matching ESPHome CI Builder update as well.
+            After merging, update Device Builder and the add-on, then run the ESPHome Remote Build self-test. Rebuild the add-on for a local installation.
 
   # Pushes with GITHUB_TOKEN do not trigger the usual branch tests.
   dispatch-tests:
