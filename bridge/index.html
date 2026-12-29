@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESPHome · GitHub Bridge</title>
+<style>
+:root{color-scheme:light dark;--ink:#172a38;--fg:#536573;--bg:#f4f7f9;--panel:#fff;--line:#d5dfe5;--active:#006e64;--pale:#e2f5ef;--warn:#a34031}
+@media(prefers-color-scheme:dark){:root{--ink:#e0eaf0;--fg:#afc1cb;--bg:#10191f;--panel:#17252e;--line:#344650;--active:#6ee6cc;--pale:#143d36;--warn:#ffa999}}
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0}main{max-width:710px;margin:6vh auto;padding:0 20px}
+h1{font-size:clamp(25px,5vw,36px);letter-spacing:-.04em;margin:0 0 22px}p,small,dt,footer{color:var(--fg)}.label{font-weight:700;letter-spacing:.13em;color:var(--active);font-size:12px}
+section{padding:clamp(16px,4vw,27px);background:var(--panel);border:1px solid var(--line);border-radius:16px}
+h2{font-size:20px;line-height:1.35;margin:0}#status{border-left:4px solid var(--line);padding-left:12px}#status.on{border-color:var(--active)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:15px;margin:23px 0}
+dd{text-align:right;margin:0;font-weight:600;overflow-wrap:anywhere}dt,dd{border-bottom:1px solid var(--line);padding:0 0 9px}
+button{color:white;background:#006e64;border:1px solid transparent;padding:12px 18px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}#stop,#reset{background:transparent;color:var(--warn);border-color:var(--line)}
+#reset{font-size:14px;padding:7px 10px}a{color:var(--active)}footer{font-size:14px;margin:20px 2px}
+pre{font:14px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--pale);padding:14px;border-radius:8px}
+#action{display:flex;flex-wrap:wrap;gap:14px;align-items:center}#error{color:var(--warn)}code{font-size:1em}
+#check,#refresh{background:transparent;color:var(--active);border-color:var(--line)}
+#direct{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+select{display:block;width:100%;margin:8px 0 14px;padding:12px;background:var(--panel);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:8px}
+#direct small{display:block;margin:10px 0}#automation,#outcome{font-size:15px;margin:12px 0}
+#outcome{color:var(--ink);font-weight:600}#check,#refresh{font-size:14px}
+@media(max-width:480px){main{margin:20px auto;padding:0 12px}dl{font-size:13px;gap:8px}#direct button{width:100%;margin-bottom:6px}}
+#setup{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:0 0 16px;overflow-wrap:anywhere;--inset:clamp(16px,4vw,27px)}
+#setup summary{font-weight:650;cursor:pointer;color:var(--active)}
+#setup>summary{display:flex;align-items:center;gap:14px;list-style:none;padding:17px var(--inset)}
+#setup>summary::-webkit-details-marker{display:none}
+#setup>summary:after{content:"";margin:0 4px 4px auto;flex:0 0 8px;height:8px;transform:rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0}
+#setup[open]>summary:after{transform:rotate(225deg);margin-bottom:-4px}
+#setup svg{width:24px;flex-shrink:0}
+#setup small{display:block;font-weight:400;font-size:14px}
+.steps{padding:0 var(--inset);margin:0;list-style:none;counter-reset:step;font-size:15px}
+.steps>li{position:relative;padding:20px 0 20px 40px;border-top:1px solid var(--line);counter-increment:step}
+.steps>li:before{content:counter(step);position:absolute;top:19px;left:0;background:var(--pale);color:var(--active);border-radius:50%;font-weight:700;width:28px;line-height:28px;text-align:center}
+.steps h3{margin:0;font-size:17px}
+.steps p,.files,.steps pre{margin:10px 0}
+.steps p:last-child{margin-bottom:0}
+.steps code{font:0.93em ui-monospace,monospace;color:var(--ink)}
+.files{padding-left:18px;color:var(--fg)}
+.files li+li{margin-top:7px}
+.more{margin-top:12px}
+.more summary{padding:4px 0}
+.download{display:inline-flex;align-items:center;gap:8px;font-weight:650;padding:11px 15px;border-radius:8px;text-decoration:none;background:#006e64;color:white}
+#setup .download svg{width:18px}
+.download:hover{background:#00584f}
+.steps .notice{border-left:3px solid var(--active);background:var(--pale);color:var(--ink);padding:10px 14px}
+#action{scroll-margin:20px}
+@media(max-width:480px){.steps>li{padding-left:0}.steps h3{padding-left:38px;min-height:28px}#setup>summary{gap:9px}#setup>summary svg{width:20px}.download{padding:11px 10px;font-size:14px}}
+</style>
+<main>
+<div class="label">ESPHOME / GITHUB ACTIONS</div>
+<h1>Remote-Buildserver</h1>
+<details id="setup">
+<summary>
+<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6M9 11h4"/></svg>
+<span>Eigenes Build-Repo einrichten<small>GitHub-Vorlage und Anleitung in 5 Schritten</small></span>
+</summary>
+<ol class="steps">
+<li><h3>Vorlage herunterladen</h3>
+<p>Entpacke die ZIP auf deinem Rechner in einen leeren Ordner. Öffne den Ordner, in dem <code>runner.py</code> liegt. Das ist die oberste Ebene des Repos.</p>
+<a id="template" class="download" href="./esphome-build-repo.zip" download="esphome-build-repo.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Repo-Vorlage herunterladen</a>
+<details class="more"><summary>Welche Dateien gehören ins Repo?</summary>
+<p>Übernimm den kompletten Inhalt einschließlich versteckter Dateien. Prüfe insbesondere diese Pfade.</p>
+<ul class="files">
+<li><code>.github/workflows/esphome-remote.yml</code> startet den Workflow.</li>
+<li><code>.github/actions/remote/</code> enthält <code>action.yml</code>, <code>main.cjs</code> und <code>cache.cjs</code>.</li>
+<li><code>runner.py</code> und <code>build_cache.py</code> steuern Builds und Cache.</li>
+<li><code>bridge/</code> enthält das Add-on inklusive <code>repo-assets.zip</code>. Lass dieses innere Archiv unverändert.</li>
+<li><code>examples/</code> enthält <code>probe.yaml</code> und <code>tailnet-policy.json</code>.</li>
+<li><code>tests/</code>, <code>README.md</code> und <code>.gitignore</code> ergänzen die Vorlage.</li>
+</ul>
+</details>
+</li>
+<li><h3>Privates GitHub-Repo erstellen</h3>
+<p>Wähle in <a href="https://desktop.github.com/" target="_blank" rel="noreferrer">GitHub Desktop ↗</a> <b>File → New repository</b>. Nenne es zum Beispiel <code>esphome-build</code>. Entpacke die Vorlage direkt in den neuen Repo-Ordner oder kopiere ihren gesamten Inhalt dorthin.</p>
+<p>Prüfe unter <b>Changes</b>, ob der Workflow und die lokale Action enthalten sind. Erstelle den Commit auf dem Standardbranch und wähle <b>Publish repository</b>. Lass <b>Keep this code private</b> aktiviert.</p>
+<details class="more"><summary>Alternativ mit Git und GitHub CLI</summary>
+<p>Öffne im frisch entpackten Ordner ein Terminal. Melde dich mit <code>gh auth login --scopes workflow</code> an und erlaube GitHub CLI den Git-Zugriff. Prüfe vor dem Commit die Ausgabe von <code>git status</code>.</p>
+<pre id="gitCommands">git init -b main
+git add .github .gitignore README.md runner.py build_cache.py bridge examples tests
+git status --short</pre>
+<pre id="publishCommands">git commit -m "ESPHome Buildserver einrichten"
+gh repo create esphome-build --private --source=. --remote=origin --push</pre>
+</details>
+<p class="notice">Lade nur die Vorlage hoch. Gerätedateien, <code>secrets.yaml</code> und Zugangsdaten bleiben außerhalb des Repos.</p>
+</li>
+<li><h3>Workflow testen</h3>
+<p>Öffne im privaten Repo <b>Actions → ESPHome Remote Build → Run workflow</b>. Wähle den Standardbranch und lass <code>bridge_ip</code> leer. Der Test baut die App und kompiliert die ESP32-Probe zweimal. Er benötigt keine Tailscale-Zugangsdaten und verbraucht Runner-Minuten.</p>
+<p>Fehlt der Workflow, prüfe, ob Actions aktiviert ist und <code>.github/workflows/</code> direkt im Repo liegt. Eine hochgeladene ZIP allein reicht nicht.</p>
+<a id="workflowLink" hidden target="_blank" rel="noreferrer">Workflow öffnen ↗</a>
+</li>
+<li><h3>Tailscale und GitHub-Secrets einrichten</h3>
+<p>Erlaube in Tailscale Verbindungen von <code>tag:esp-ha</code> zu <code>tag:esp-ci</code> auf TCP 6055 und 6056. Übernimm die passenden Regeln aus <code>examples/tailnet-policy.json</code> in deine bestehende Richtlinie.</p>
+<p>Erstelle unter <b>Trust credentials</b> für GitHub einen <a href="https://tailscale.com/kb/1215/oauth-clients" target="_blank" rel="noreferrer">Tailscale-OAuth-Client ↗</a> mit <b>Auth Keys → Write</b> und <code>tag:esp-ci</code>. Lege unter <b>Settings → Secrets and variables → Actions → New repository secret</b> zwei Einträge an.</p>
+<ul class="files"><li><code>TS_OAUTH_CLIENT_ID</code> für die Client-ID</li><li><code>TS_OAUTH_SECRET</code> für das Client-Secret</li></ul>
+<a id="secretsLink" hidden target="_blank" rel="noreferrer">Repository-Secrets öffnen ↗</a>
+</li>
+<li><h3>Add-on verbinden</h3>
+<p>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Fine-grained GitHub-Token ↗</a> nur für dieses Repo mit <b>Actions → Read and write</b>. Trage in Home Assistant unter <b>Konfiguration</b> die folgenden Werte ein.</p>
+<ul class="files">
+<li><code>repository</code> mit der URL deines privaten Repos, etwa <code>https://github.com/DEIN-NAME/esphome-build</code></li>
+<li><code>github_token</code> mit dem GitHub-Token</li>
+<li><code>tailscale_authkey</code> mit einem einmaligen, nicht ephemeren <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">Tailscale-Schlüssel ↗</a> für <code>tag:esp-ha</code></li>
+</ul>
+<p>Speichere die Einstellungen, starte das Add-on neu und wähle <b>GitHub prüfen</b>. Das prüft den Lesezugriff auf das private Repo und den aktiven Workflow. Kopple anschließend den Server in ESPHome und teste <b>Installieren → Manuell herunterladen</b> mit <code>examples/probe.yaml</code>. Entferne nach der ersten erfolgreichen Tailscale-Anmeldung den verbrauchten Auth-Key aus der Konfiguration.</p>
+<p>Ist das Kopplungsfenster inzwischen abgelaufen, starte das noch ungekoppelte Add-on erneut.</p>
+<a href="#action" id="toStatus">Weiter zu „GitHub prüfen“ ↓</a>
+</li>
+</ol>
+</details>
+<section>
+<h2 id="status" role="status">Verbindung wird geprüft …</h2>
+<dl>
+<dt>Repository</dt><dd id="repo">–</dd>
+<dt>ESPHome-Server</dt><dd id="receiver">–</dd>
+<dt>Verbindung</dt><dd><code id="endpoint">–</code></dd>
+<dt>Kopplung</dt><dd id="paired">–</dd>
+<dt>Build-Aufträge</dt><dd id="links">–</dd>
+<dt>Cache der YAML</dt><dd id="cache">–</dd>
+<dt>Bis zum Zeitlimit</dt><dd id="time">–</dd>
+</dl>
+<p id="automation" hidden></p>
+<p id="outcome" hidden></p>
+<div id="action"><button id="check" disabled>GitHub prüfen</button><button id="start" disabled>Runner vorab starten</button><button id="stop" hidden>Runner beenden</button><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
+<div id="direct" hidden>
+<label for="device"><b>Direktbuild ohne Flashen</b></label>
+<select id="device"><option value="">Geräte laden …</option></select>
+<button id="build" disabled>Build starten</button>
+<button id="refresh">Liste neu laden</button>
+<small id="hint">Der Runner startet automatisch. Den Fortschritt siehst du im Device Builder.</small>
+</div>
+<p id="error" role="alert" hidden></p>
+<div id="box" hidden>
+<p>Öffne in ESPHome <b>Settings → Send builds → Pair with a build server</b>. Verwende die oben angezeigte Adresse und Port 16055. Vergleiche den Fingerabdruck und gib den Einmalschlüssel nur bei Übereinstimmung ein.</p>
+<pre id="banner"></pre>
+</div>
+</section>
+<footer>
+<p>Nach der Kopplung in ESPHome wie gewohnt „Installieren“ wählen. Der erste Kompilierauftrag startet GitHub automatisch. Das Zeitlimit von 25 Minuten gilt auch bei laufendem Build. Für den Cache-Upload können danach weitere Runner-Minuten anfallen.</p>
+<p>Beim Kompilieren erhält der Runner die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</p>
+<button id="reset" hidden>Kopplung löschen</button>
+</footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+let csrf = '', busy = false, loaded = false, initialized = false;
+el('toStatus').onclick = () => { el('setup').open = false; };
+async function devices() {
+  loaded = true;
+  el('build').disabled = true;
+  el('refresh').disabled = true;
+  try {
+    const response = await fetch('./devices', {cache:'no-store'});
+    const data = await response.json();
+    const names = data.devices || [];
+    const select = el('device');
+    select.replaceChildren(new Option(names.length ? 'Gerät auswählen' : 'Keine Geräte gefunden', ''));
+    for (const name of names) select.add(new Option(name,name));
+    el('hint').textContent = data.error || 'Der Runner startet automatisch. Für diesen Modus muss in ESPHome exact_required gesetzt sein.';
+  } catch(e) { el('hint').textContent = 'Geräteliste nicht erreichbar.' }
+  finally {el('refresh').disabled = false}
+}
+el('refresh').onclick = devices;
+el('device').onchange = () => {el('build').disabled = !el('device').value};
+el('check').onclick = () => update('check');
+el('build').onclick = () => {if(el('device').value) update('build')};
+async function update(cmd = 'status') {
+  if (busy) return;
+  busy = true;
+  try {
+    const opt = cmd === 'status' ? {cache:'no-store'} :
+      {method:'POST', headers:{'X-Bridge-CSRF':csrf}};
+    if (cmd === 'build') {
+      opt.headers['Content-Type'] = 'application/json';
+      opt.body = JSON.stringify({configuration:el('device').value});
+    }
+    const res = await fetch('./' + cmd, opt);
+    if (!res.ok) throw Error(res.status);
+    const s = await res.json();
+    csrf = s.csrf;
+    el('receiver').textContent = s.receiver;
+    el('endpoint').textContent = s.lan ? 'HA-IP oder 127.0.0.1 · Port 16055' : '127.0.0.1:16055';
+    el('status').textContent = s.message;
+    el('status').classList.toggle('on',s.ready);
+    el('repo').textContent = s.repo || 'Bitte konfigurieren';
+    if (!initialized && !s.repo) el('setup').open = true;
+    initialized = true;
+    for (const [id,path] of [['workflowLink','actions/workflows/esphome-remote.yml'],
+                             ['secretsLink','settings/secrets/actions']]) {
+      el(id).hidden = !s.repo;
+      if (s.repo) el(id).href = 'https://github.com/' + s.repo + '/' + path;
+    }
+    el('paired').textContent = s.paired ? 'Gespeichert' : 'Offen';
+    el('check').hidden = s.active;
+    el('check').disabled = s.active;
+    el('cache').textContent = s.cache || '–';
+    el('direct').hidden = !s.paired || s.active;
+    if (s.paired && !s.active && !loaded) devices();
+    if (!s.paired) loaded = false;
+    el('automation').textContent = s.automation || '';
+    el('automation').hidden = !s.automation;
+    el('outcome').textContent = s.result || '';
+    el('outcome').hidden = !s.result;
+    el('links').textContent = s.links;
+    const t = s.countdown;
+    el('time').textContent = s.ready ? Math.floor(t/60)+' min '+String(t%60).padStart(2,'0')+' s' : '–';
+    el('start').disabled = s.active;
+    el('start').hidden = s.active;
+    el('stop').hidden = !s.active;
+    el('stop').disabled = s.stopping;
+    el('reset').hidden = s.active || !s.paired;
+    el('box').hidden = !s.banner;
+    if (el('banner').textContent !== s.banner) el('banner').textContent = s.banner;
+    el('run').hidden = !s.run;
+    if (s.run) el('run').href = 'https://github.com/'+s.repo+'/actions/runs/'+s.run;
+    el('error').hidden = true;
+  } catch(e) {
+    el('error').textContent = 'Status unbekannt. Verbindung und GitHub-Lauf prüfen.';
+    el('error').hidden = false;
+    el('start').disabled = true;
+    el('banner').textContent = '';
+  } finally {busy = false}
+}
+el('start').onclick = () => update('start');
+el('stop').onclick = () => {if(confirm('Runner beenden? Ein laufender Build bricht ab.')) update('stop')};
+el('reset').onclick = () => {if(confirm('Kopplung unwiderruflich entfernen? In ESPHome musst du den Server danach erneut koppeln.')) update('reset')};
+update();
+setInterval(() => update(), 2000);
+</script>
+</html>

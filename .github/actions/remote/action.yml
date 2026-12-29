@@ -1,0 +1,5 @@
+name: ESPHome remote compiler
+description: Run the compiler and select the GitHub Actions cache for each received YAML.
+runs:
+  using: node24
+  main: main.cjs

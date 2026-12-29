@@ -1,0 +1,111 @@
+name: ESPHome Remote Build
+on:
+  workflow_dispatch:
+    inputs:
+      bridge_ip:
+        description: "Tailscale-IPv4 der HA-Brücke. Leer lassen für den lokalen Container-Test."
+        type: string
+        required: false
+        default: ""
+      use_cache:
+        description: "Verschlüsselten Build-Cache für eine HA-Sitzung verwenden"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esphome-remote
+  cancel-in-progress: false
+
+jobs:
+  builder:
+    if: github.event.repository.private == true && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ESP_IMAGE: ghcr.io/esphome/esphome:2026.12.2
+      BRIDGE_IP: ${{ inputs.bridge_ip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/remote/
+            /bridge/
+            /runner.py
+            /build_cache.py
+            /examples/probe.yaml
+          sparse-checkout-cone-mode: false
+      - name: Image, ccache und Cache-Version vorbereiten
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$ESP_IMAGE"
+          echo "BASE_ESP_IMAGE=$ESP_IMAGE" >> "$GITHUB_ENV"
+          digest=$(docker image inspect --format '{{.Id}}' "$ESP_IMAGE")
+          if ! docker run --rm --entrypoint ccache "$ESP_IMAGE" --version >/dev/null 2>&1; then
+            docker build --tag esp-ccache:local --build-arg BASE="$ESP_IMAGE" - <<'DOCKER'
+          ARG BASE
+          FROM ${BASE}
+          USER root
+          RUN apt-get update && apt-get install -y --no-install-recommends ccache && rm -rf /var/lib/apt/lists/*
+          DOCKER
+            ESP_IMAGE=esp-ccache:local
+            echo "ESP_IMAGE=$ESP_IMAGE" >> "$GITHUB_ENV"
+          fi
+          version=$(docker run --rm --entrypoint ccache "$ESP_IMAGE" --version | sed -n '1p')
+          scope=$(printf '%s' "$digest/$version/$RUNNER_OS/$RUNNER_ARCH" | sha256sum | cut -d' ' -f1)
+          echo "CACHE_SCOPE=$scope" >> "$GITHUB_ENV"
+          if ! /usr/bin/python3 -c 'from cryptography.hazmat.primitives.ciphers import Cipher' || ! command -v zstd; then
+            sudo apt-get update
+            sudo apt-get install -y python3-cryptography zstd
+          fi
+      - name: HA-Brücke für amd64 bauen und Abhängigkeiten prüfen
+        if: inputs.bridge_ip == ''
+        run: |
+          docker build --tag esp-bridge:test bridge
+          docker run --rm --network none --entrypoint sh esp-bridge:test -ec '
+            command -v tailscaled
+            tailscale version
+            python3 -c "import app, common"
+          '
+      - name: Receiver lokal testen, ohne Tailnet
+        if: inputs.bridge_ip == ''
+        run: docker run --rm --network none --entrypoint python3 esp-bridge:test /app/smoke.py
+      - name: ESP32 ohne Secrets mit leerem und wiederhergestelltem Cache kompilieren
+        if: inputs.bridge_ip == ''
+        run: /usr/bin/python3 runner.py --benchmark
+      - name: Gepinnte GitHub-Cache-Aktion für die einzelnen YAML-Aufträge laden
+        if: inputs.use_cache
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/cache
+          ref: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          path: .actions-cache
+          persist-credentials: false
+          sparse-checkout: |
+            dist
+            restore
+            save
+      - name: Restore und Save der Cache-Aktion prüfen
+        if: inputs.use_cache
+        run: node .github/actions/remote/cache.cjs --check
+      - name: Temporären Tailscale-Knoten verbinden
+        if: inputs.bridge_ip != ''
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:esp-ci
+          hostname: esp-${{ github.run_id }}
+          args: --accept-routes=false --accept-dns=false
+      - name: Runner im Tailnet benennen
+        if: inputs.bridge_ip != ''
+        run: sudo tailscale set --hostname="esp-$GITHUB_RUN_ID"
+      - name: ESPHome kompilieren und Cache pro YAML laden und sichern
+        if: inputs.bridge_ip != ''
+        uses: ./.github/actions/remote
+        env:
+          USE_CACHE: ${{ inputs.use_cache }}

@@ -1,0 +1,8 @@
+# Nur für einen Test-Build. Diese Firmware nicht auf ein Gerät flashen.
+esphome:
+  name: gha-probe
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+logger:

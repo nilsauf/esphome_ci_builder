@@ -1,0 +1,67 @@
+"""Build the downloadable repository from a fixed list of release files only."""
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
+
+HERE = Path(__file__).resolve().parent
+ASSETS = "repo-assets.zip"
+# These sources sit outside the Home Assistant Docker build context. Refresh
+# the seed with "python3 bridge/repo_template.py" when publishing a release.
+PROJECT = (
+    ".github/workflows/esphome-remote.yml",
+    ".github/actions/remote/action.yml",
+    ".github/actions/remote/main.cjs",
+    ".github/actions/remote/cache.cjs",
+    ".gitignore", "runner.py", "build_cache.py", "README.md",
+    "examples/probe.yaml", "examples/tailnet-policy.json",
+    "tests/cache_action.cjs", "tests/ui.cjs", "tests/test_adapter.py",
+    "tests/test_automation.py", "tests/test_bridge.py", "tests/test_cache.py",
+    "tests/test_session.py", "tests/test_yaml_cache.py", "tests/test_template.py",
+)
+# These files come directly from the installed add-on image. Avoid directory
+# scans and never read /data, /config, the environment or request parameters.
+ADDON = (
+    "app.py", "common.py", "cache_keys.py", "compiler.py", "dashboard.py",
+    "receiver.py", "smoke.py", "transfer.py", "index.html", "repo_template.py",
+    "config.yaml", "DOCS.md", "Dockerfile", "translations/de.yaml",
+    "translations/en.yaml", ASSETS,
+)
+
+
+def include(archive, base, names, prefix=""):
+    for name in names:
+        source = base / name
+        if source.resolve() != source or not source.is_file():
+            raise ValueError(f"Missing or redirected release file: {name}")
+        info = ZipInfo(prefix + name)
+        info.external_attr = 0o100644 << 16
+        archive.writestr(info, source.read_bytes(), compress_type=ZIP_DEFLATED)
+
+
+def seed():
+    result = BytesIO()
+    with ZipFile(result, "w") as archive:
+        include(archive, HERE.parent, PROJECT)
+    return result.getvalue()
+
+
+def download():
+    # Include the seed itself so an add-on built from this download can
+    # serve the same template again. No recursive full-repository archives.
+    asset = HERE / ASSETS
+    if asset.is_symlink():
+        raise ValueError("Redirected repository template")
+    result = BytesIO(asset.read_bytes())
+    try:
+        with ZipFile(result, "r") as archive:
+            if archive.namelist() != list(PROJECT) or archive.testzip() is not None:
+                raise ValueError("Invalid repository template")
+    except BadZipFile as exc:
+        raise ValueError("Damaged repository template") from exc
+    with ZipFile(result, "a") as archive:
+        include(archive, HERE, ADDON, "bridge/")
+    return result.getvalue()
+
+
+if __name__ == "__main__":
+    (HERE / ASSETS).write_bytes(seed())

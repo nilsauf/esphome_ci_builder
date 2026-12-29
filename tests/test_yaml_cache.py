@@ -1,0 +1,107 @@
+"""Per-file cache identities, rotation, native cleaning and GitHub deletion."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import parse_qs
+
+import build_cache
+from bridge import app, compiler, cache_keys as keys, transfer as t
+
+
+class YamlCache(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        stack = tempfile.TemporaryDirectory()
+        self.addCleanup(stack.cleanup)
+        self.root = Path(stack.name)
+        ident = patch.object(app, "IDENTITY", self.root / "identity.json")
+        ident.start()
+        self.addCleanup(ident.stop)
+        self.b = app.Bridge({})
+        self.b.branch = AsyncMock(return_value="release/test")
+        self.a, self.other = "peer/one/test.yaml", "peer/two/test.yaml"
+
+    def test_isolation_and_persistence(self):
+        b = self.b
+        before = b.registry().select(self.a)
+        self.assertNotEqual(before["cache_key"], app.cache_secret())
+        self.assertNotIn("test.yaml", str(before))
+        for name in (self.other, "different/one/test.yaml", "peer/one/test.yml",
+                     "peer/one/Test.yaml"):
+            another = b.registry().select(name)
+            self.assertNotEqual(before["namespace"], another["namespace"])
+            self.assertNotEqual(before["cache_key"], another["cache_key"])
+        self.assertEqual(before, b.registry().select(self.a))
+        original_other = b.registry().select(self.other)
+        b.registry().rotate(self.a)
+        restarted = app.Bridge({})
+        after = restarted.registry().select(self.a)
+        self.assertNotEqual(before["namespace"], after["namespace"])
+        self.assertNotEqual(before["cache_key"], after["cache_key"])
+        self.assertEqual(original_other, restarted.registry().select(self.other))
+        self.assertEqual(restarted.registry().path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("test.yaml", restarted.registry().path.read_text())
+        self.assertRegex(b.registry().rotate(None), "^"+keys.INSTALL+"$")
+        self.assertNotEqual(after, b.registry().select(self.a))
+        self.assertNotEqual(original_other, b.registry().select(self.other))
+
+    async def test_purge_pages_both_groups_and_all_image_versions(self):
+        b = self.b
+        scope = b.registry().select(self.a)["namespace"]
+        second = b.registry().select(self.other)["namespace"]
+        prefix = b.registry().rotate(self.a)
+        ref = "refs/heads/release/test"
+        def item(cid, ns=scope):
+            kind = "tools" if cid % 2 else "objects"
+            key = f"{ns}-{cid:064x}-{kind}-{cid}-1-0123456789abcdef"
+            return {"id":cid,"ref":ref,"key":key}
+        rows = [item(i) for i in range(1,105)]
+        rows += [item(800,second), dict(item(801),ref="refs/heads/unrelated"),
+                 dict(item(802),key=prefix+"other"), dict(item(803),key="esp-v2-other"),
+                 dict(item(804),id="../other"),dict(item(805),id=True)]
+        pages, deleted = [], []
+        async def service(method, url):
+            if method == "GET":
+                self.assertFalse(deleted)
+                args = parse_qs(url.split("?")[1])
+                self.assertEqual(args["ref"],[ref])
+                self.assertEqual(args["key"],[prefix])
+                page = int(args["page"][0])
+                pages.append(page)
+                return {"actions_caches":rows[(page-1)*100:page*100], "total_count":len(rows)}
+            self.assertEqual(method,"DELETE")
+            deleted.append(url)
+        b.github = service
+        self.assertEqual(await b.purge(prefix),104)
+        self.assertEqual(pages,[1,2])
+        self.assertEqual(deleted,[f"caches/{i}" for i in range(1,105)])
+
+    def test_mirror_original_clean_exactly_once(self):
+        with patch.object(compiler.subprocess,"run",return_value=MagicMock(returncode=0)) as run, \
+             patch.object(compiler,"clean_remote",AsyncMock(return_value=0)) as clean:
+            argv = ["esphome","--dashboard","clean",str(t.ROOT/self.a)]
+            self.assertEqual(compiler.main(["--mirror-clean",*argv]),0)
+            run.assert_called_once_with(argv,check=False)
+            self.assertEqual(clean.await_args.args[0],t.ROOT/self.a)
+            clean.reset_mock()
+            self.assertEqual(compiler.main(["--mirror-clean","esphome","clean"]),1)
+            clean.assert_not_awaited()
+            self.assertEqual(compiler.main(["--mirror-clean","esphome","clean-all"]),0)
+            self.assertIsNone(clean.await_args.args[0])
+
+    def test_no_mix_or_restore_on_disabled_cache(self):
+        with patch.dict(os.environ, {"RUNNER_TEMP":str(self.root),"CACHE_SCOPE":"1"*64}), \
+             patch.object(build_cache,"action") as transfer:
+            manager = build_cache.Workspace(self.root,False)
+            request = {"file":keys.file_id(self.a)}
+            self.assertIsNone(manager.select(request))
+            (manager.root / "test").write_text("stale")
+            manager.select(request)
+            self.assertFalse((manager.root/"test").exists())
+            manager.close()
+            transfer.assert_not_called()
+            manager = build_cache.Workspace(self.root,True)
+            with self.assertRaises(ValueError):
+                manager.select({**request, **self.b.registry().select(self.other)})
+            transfer.assert_not_called()
