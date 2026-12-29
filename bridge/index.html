@@ -119,7 +119,8 @@
 <details class="more"><summary>Which files belong in the repository?</summary>
 <p>Copy the entire contents, including hidden files. Check that the following paths are present.</p>
 <ul class="files">
-<li><code>.github/workflows/esphome-remote.yml</code> defines the workflow.</li>
+<li><code>.github/workflows/esphome-remote.yml</code> handles remote builds and the manual self-test.</li>
+<li><code>.github/workflows/tests.yml</code> runs the Python and JavaScript tests on every branch push.</li>
 <li><code>.github/actions/remote/</code> contains <code>action.yml</code>, <code>main.cjs</code> and <code>cache.cjs</code>.</li>
 <li><code>runner.py</code> and <code>build_cache.py</code> manage builds and caching.</li>
 <li><code>bridge/</code> contains the add-on and <code>repo-assets.zip</code>. Keep this inner archive intact.</li>
@@ -130,7 +131,7 @@
 </li>
 <li><h3>Create a private GitHub repository</h3>
 <p>In <a href="https://desktop.github.com/" target="_blank" rel="noreferrer">GitHub Desktop ↗</a>, choose <b>File → New repository</b>. Name it <code>esphome-build</code> or choose another name. Extract or copy the entire template into the new repository folder.</p>
-<p>Under <b>Changes</b>, verify that the workflow and local action are present. Commit on the default branch and select <b>Publish repository</b>. Leave <b>Keep this code private</b> selected.</p>
+<p>Under <b>Changes</b>, verify that both workflows and the local action are present. Commit on the default branch and select <b>Publish repository</b>. Leave <b>Keep this code private</b> selected.</p>
 <details class="more"><summary>Alternative using Git and GitHub CLI</summary>
 <p>Open a terminal in the extracted folder. Run <code>gh auth login --scopes workflow</code> and allow GitHub CLI to configure Git access. Review <code>git status</code> before committing.</p>
 <pre id="gitCommands">git init -b main
@@ -209,7 +210,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
 <div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome GitHub Bridge · 0.10.0 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
+<footer>ESPHome GitHub Bridge · 0.10.1 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

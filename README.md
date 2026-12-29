@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.10.0
+# ESPHome GitHub Bridge 0.10.1
 
 Pair ESPHome Device Builder with the bridge in Home Assistant. When you select **Install** and Device Builder requests a compilation, the bridge starts a fresh GitHub Actions runner. The runner compiles the firmware and sends it back to ESPHome. You can then download it or install it over USB or OTA as usual.
 
@@ -6,7 +6,7 @@ The bridge connects to GitHub over outbound HTTPS. You need a private GitHub.com
 
 **Prototype status.** The offline tests simulate GitHub and compilation. A complete build with GitHub, Home Assistant OS, and a paired Device Builder still needs verification. The adapter depends on ESPHome's CLI and directory layout. Start with the workflow self-test, then use **Install → Manual download** with the sample project. Do not flash the sample to a device.
 
-[Setup](#install-the-add-on) · [Dashboard](#dashboard) · [Configuration](#configuration) · [Architecture](#how-builds-and-file-transfers-work) · [Caching](#cache-isolation-and-clean-builds) · [Upgrades](#upgrading-to-0100) · [Add-on guide](bridge/DOCS.md)
+[Setup](#install-the-add-on) · [Dashboard](#dashboard) · [Configuration](#configuration) · [Architecture](#how-builds-and-file-transfers-work) · [Caching](#cache-isolation-and-clean-builds) · [Upgrades](#upgrading-to-0101) · [Add-on guide](bridge/DOCS.md)
 
 ## Install the add-on
 
@@ -24,7 +24,8 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 
 | Path | Purpose |
 | --- | --- |
-| `.github/workflows/esphome-remote.yml` | Workflow for a remote build or self-test |
+| `.github/workflows/esphome-remote.yml` | Remote builds and the manual self-test |
+| `.github/workflows/tests.yml` | Automated Python and JavaScript tests on every branch push |
 | `.github/actions/remote/` | Local action with `action.yml`, `main.cjs`, and `cache.cjs` |
 | `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
 | `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
@@ -35,7 +36,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 
 Use a dedicated private repository. Only grant write access to people you trust with your device secrets. Review the files before publishing. Keep device configurations, `secrets.yaml`, Home Assistant data, and tokens out of Git.
 
-**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that the workflow and local action are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
+**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that both workflows and the local action are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
 
 **Git and GitHub CLI.** Open a terminal in the extracted folder. Allow GitHub CLI to configure Git access when you sign in.
 
@@ -55,7 +56,9 @@ gh repo create esphome-build --private --source=. --remote=origin --push
 
 ### 3. Test the workflow
 
-Enable GitHub Actions. The workflow requests `contents: write` for its built-in `GITHUB_TOKEN` to manage draft releases. Check that your organization allows this permission. You do not need to configure any Actions secrets.
+Enable GitHub Actions. Each branch push runs the offline Python, dashboard, and cache action tests under **Actions → Tests**. Tag pushes and branch deletions skip these tests. The test job only needs read access to repository contents. It does not compile firmware or create releases.
+
+The separate **ESPHome Remote Build** workflow requests `contents: write` for its built-in `GITHUB_TOKEN` to manage draft releases. Check that your organization allows this permission. You do not need to configure any Actions secrets.
 
 On the default branch, open **Actions → ESPHome Remote Build → Run workflow**. Leave `release_id`, `channel`, and `bridge_public` empty. Keep the 45-minute timeout. The self-test uses runner minutes and performs three checks.
 
@@ -231,12 +234,13 @@ To compare cold and warm runs, wait for the first workflow's cache upload to com
 | Pairing fails | Check the port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
 | A draft release remains | Check **Releases** and **Actions**. The bridge retries cleanup of known drafts before the next build. Start a fresh build from ESPHome after a failure. |
 
-## Upgrading to 0.10.0
+## Upgrading to 0.10.1
 
-Wait for active builds to finish and back up the add-on data. Replace the entire local `bridge/` directory, including `repo-assets.zip`. Reload the app store and rebuild the add-on. Keep the existing add-on data. Update the private build repository from the same release, including the hidden `.github/` directory. This also updates workflow labels and runner messages on GitHub.
+Wait for active builds to finish and back up the add-on data. Replace the entire local `bridge/` directory, including `repo-assets.zip`. Reload the app store and rebuild the add-on. Keep the existing add-on data. Update the private build repository from the same release, including the hidden `.github/` directory. This includes the new test workflow.
 
 | Starting version | What to check |
 | --- | --- |
+| 0.10.0 | For automated tests alone, add `.github/workflows/tests.yml` to your build repository. Rebuild the add-on to include the workflow in future template downloads. |
 | 0.9.0 | All built-in text now uses English. No configuration or cache key changes are required. Older cache labels that the dashboard cannot recognize appear as **Unknown**. The saved history stays intact. |
 | 0.8.0 | Cache deletion from the dashboard uses the same **Actions → Read and write** permission as ESPHome clean requests. Pairing, settings, history, and cache keys carry over. |
 | 0.7.0 | Local history starts with new builds. Older GitHub runs are not imported. The updated runner reports the start of compilation right after cache preparation. |

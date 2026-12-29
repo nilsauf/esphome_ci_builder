@@ -78,7 +78,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
         docs = (ROOT / "bridge/DOCS.md").read_text()
         self.assertIn('href=".'+URL+'"',home)
         self.assertIn('<html lang="en">', home)
-        for word in ["AGENTS.md", ".github/workflows/esphome-remote.yml", ".github/actions/remote/",
+        for word in ["AGENTS.md", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
+                     ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
                      "Contents → Read and write","release_id",
                      "Actions → Read and write","Keep this code private","Check GitHub"]:
@@ -89,7 +90,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
             repo = Path(tmp).resolve()
             with ZipFile(BytesIO(payload)) as archive:
                 archive.extractall(repo)
-            for name in [".github/workflows/esphome-remote.yml", ".github/actions/remote/action.yml",
+            for name in [".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
+                         ".github/actions/remote/action.yml",
                          ".github/actions/remote/main.cjs",".github/actions/remote/cache.cjs",
                          "AGENTS.md", "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:
                 self.assertTrue((repo/name).is_file())

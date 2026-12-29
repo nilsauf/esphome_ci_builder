@@ -9,6 +9,7 @@ ASSETS = "repo-assets.zip"
 # the seed with "python3 bridge/repo_template.py" when publishing a release.
 PROJECT = (
     ".github/workflows/esphome-remote.yml",
+    ".github/workflows/tests.yml",
     ".github/actions/remote/action.yml",
     ".github/actions/remote/main.cjs",
     ".github/actions/remote/cache.cjs",
