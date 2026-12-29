@@ -66,6 +66,8 @@ class Logs:
                 self.truncated = True
 
     async def pump(self):
+        # Signal compile start and cache hits without waiting a full log interval.
+        await self.flush()
         while not self.done.is_set():
             try:
                 await asyncio.wait_for(self.done.wait(), self.interval)

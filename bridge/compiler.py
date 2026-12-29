@@ -48,6 +48,10 @@ async def compile_remote(config, log=print):
                 return 1
             result = await t.read_blob(reader, msg["size"])
             await c.run_blocking(t.FirmwareStore(t.ROOT / data).publish, result)
+            await c.send(writer, {"event": "published"})
+            # The bridge commits the history entry and releases the session before EOF.
+            if await asyncio.wait_for(reader.read(1), 5):
+                raise c.Problem("Übernahme der Firmware nicht bestätigt.")
             log("GitHub Actions · Firmware im lokalen Buildserver bereit.")
             return 0
     finally:

@@ -1,104 +1,228 @@
-// Exercise the script with an in-memory DOM, with no external service calls.
+// Test the shipped dashboard script and real element IDs without browser dependencies.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const html = fs.readFileSync('bridge/index.html', 'utf8');
-const els = Object.fromEntries([...html.matchAll(/id="(\w+)"/g)].map(([,id]) =>
-  [id,{classList:{toggle(){}},replaceChildren(){},add(){}}]));
+const script = fs.readFileSync('bridge/ui.js', 'utf8');
+assert.match(html,/src="\.\/ui\.js"/);
+assert.match(html,/href="\.\/ui\.css"/);
+assert.doesNotMatch(script,/innerHTML|insertAdjacentHTML/);
+
+class Element {
+  constructor(tag) {
+    this.tag=tag; this.children=[]; this.value=''; this.style={}; this.attrs={};
+  }
+  setAttribute(name,value) { this.attrs[name]=String(value); }
+  removeAttribute(name) { delete this.attrs[name]; delete this[name]; }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n instanceof Element) {
+        if (n.parent) n.parent.children=n.parent.children.filter(c=>c!==n);
+        n.parent=this;
+      }
+      this.children.push(n);
+    }
+  }
+  replaceChildren(...nodes) { this.children=[]; this.append(...nodes); }
+  set textContent(value) { this.replaceChildren(String(value)); }
+  get textContent() { return this.children.map(n=>n instanceof Element?n.textContent:n).join(''); }
+  add(opt) { this.append(opt); }
+  showModal() { this.open=true; }
+  close() { this.open=false; }
+  focus() { this.focused=true; }
+}
+class Option extends Element {
+  constructor(label,value) { super('option'); this.textContent=label; this.value=value; }
+}
+const els={};
+for (const [,tag,id] of html.matchAll(/<(\w+)\b[^>]*?\bid="(\w+)"/g)) {
+  assert.ok(!els[id],id);
+  els[id]=new Element(tag);
+}
+const phaseNames=html.match(/<ol id="phases">(.*?)<\/ol>/)[1];
+for (const [,text] of phaseNames.matchAll(/<li>(.*?)<\/li>/g)) {
+  const li=new Element('li');
+  li.textContent=text;
+  els.phases.append(li);
+}
+assert.equal(els.phases.children.length,5);
+
 const s = {repo:'user/esp',csrf:'sample',active:false,ready:false,paired:false,
   settings:{esphome_slug:'local_esphome',build_port:16055,workflow_file:'esphome-remote.yml',direct_build_enabled:true,
     cache_enabled:true,cache_mode:'all',ccache_size_mb:512,runner_start_timeout_minutes:10,
     build_timeout_minutes:25,log_interval_seconds:12,poll_interval_seconds:5,compile_process_limit:0},
-  links:0,message:'Bereit',lan:true,receiver:'Bitte koppeln',countdown:0,banner:'Testcode'};
-const paths = [];
+  message:'Bereit',lan:true,receiver:'Bitte koppeln',countdown:0,banner:'Testcode',
+  revision:0,recent:[],current:null,cache:'Aktiv',result:''};
+const job={name:'probe.yaml',repo:s.repo,run:100,short:'abcd112233',started:1760000000,
+           status:'running',cache:'Toolchains, Compiler',phase:'compile',duration:93};
+const MB=1024**2;
+let cache={tools:256*MB,objects:128*MB,total:384*MB,repo_bytes:512*MB,limit_gb:1,
+           checked:1760000000,branch:'main',files:[{tools:256*MB,objects:128*MB,
+           name:job.name,short:job.short,entries:3,last:'2026-03-10T12:00:00Z'}]};
+const paths=[];
+let poll;
+const reply=data=>({ok:true,json:async()=>JSON.parse(JSON.stringify(data))});
 async function fetch(url,opt) {
   paths.push(url);
-  if(url === './devices') return {ok:true,json:async()=>({devices:['probe.yaml']})};
-  if(url === './build') {
-    assert.equal(JSON.parse(opt.body).configuration,'probe.yaml');
-    Object.assign(s,{active:true,ready:true,cache:'Toolchains, Compiler',countdown:1800,run:100,banner:''});
+  if (url==='./status') return reply(s);
+  if (url==='./devices') return reply({devices:[job.name]});
+  if (url==='./history') return reply({items:s.recent,revision:s.revision});
+  if (url==='./cache'||url==='./cache?refresh=1') return reply(cache);
+  assert.equal(opt.method,'POST');
+  assert.equal(opt.headers['X-Bridge-CSRF'],s.csrf);
+  if (url==='./build') {
+    assert.equal(JSON.parse(opt.body).configuration,job.name);
+    Object.assign(s,{active:true,current:job,ready:true,countdown:1800,banner:'',message:'GitHub kompiliert …'});
   }
-  if(url !== './status') {
-    assert.equal(opt.method,'POST');
-    assert.equal(opt.headers['X-Bridge-CSRF'],s.csrf);
+  if (url==='./stop') {
+    s.recent.unshift({...job,status:'cancelled'});
+    s.revision++;
+    Object.assign(s,{active:false,current:null,ready:false,countdown:0});
   }
-
-  if(url === './stop') Object.assign(s,{active:false,ready:false,banner:'',countdown:0});
-  return {ok:true, json:async()=>s};
+  if (url==='./check') s.message='Zugriff erfolgreich';
+  return reply(s);
 }
-const ctx = {fetch,Option:function(){}, setInterval(){}, confirm:()=>true, document:{getElementById:id=>els[id]}};
-const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
-vm.runInNewContext(script,ctx);
-const flush = () => new Promise(resolve=>setImmediate(resolve));
+const document={
+  createElement:tag=>new Element(tag),
+  getElementById(id) { assert.ok(els[id],id); return els[id]; }
+};
+const start=()=>vm.runInNewContext(script,{fetch,Option,document,confirm:()=>true,
+  setInterval(fn,ms){assert.equal(ms,2000);poll=fn;}});
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
 (async () => {
+  start();
   await flush();
-  assert.equal(els.start,undefined);
+  assert.equal(els.home.hidden,false);
+  assert.equal(els.tabHome.attrs['aria-selected'],'true');
+  assert.equal(els.history.hidden,true);
   assert.equal(els.workflowLink.href,'https://github.com/user/esp/actions/workflows/esphome-remote.yml');
   assert.equal(els.releasesLink.href,'https://github.com/user/esp/releases');
-  assert.equal(!!els.setup.open,false);
+  assert.equal(els.setup.open,false);
   assert.equal(els.receiver.textContent,'Bitte koppeln');
   assert.equal(els.slug.textContent,'local_esphome');
   assert.match(els.endpoint.textContent,/HA-IP.*16055/);
   assert.equal(els.banner.textContent,'Testcode');
-  assert.deepEqual(paths,['./status']);
+  assert.equal(els.newBuild.hidden,true);
+  assert.equal(els.ratio.textContent,'50 %');
+  assert.equal(els.other.textContent,'128 MB');
+  assert.equal(els.free.textContent,'512 MB');
+  assert.equal(els.cacheCard.parent,els.cacheHome);
+  assert.deepEqual(paths,['./status','./cache']);
+
   s.paired=true;
   s.receiver='Bereit für Installieren';
-  els.device.value='probe.yaml';
-  els.build.onclick();
+  await poll();
+  assert.equal(els.newBuild.hidden,false);
+  els.newBuild.onclick();
   await flush();
-  assert.equal(els.time.textContent,'30 min 00 s');
-  assert.equal(els.receiver.textContent,'Bereit für Installieren');
-  assert.equal(els.run.href,'https://github.com/user/esp/actions/runs/100');
-  els.stop.onclick();
-  await flush();
-  assert.equal(els.box.hidden,true);
-  assert.equal(els.banner.textContent,'');
-  assert.deepEqual(paths,['./status','./build','./stop','./devices']);
-  s.lan=false;
-  Object.assign(s.settings,{build_port:16543,workflow_file:'custom.yaml',
-    build_timeout_minutes:40,runner_start_timeout_minutes:6,log_interval_seconds:15,
-    poll_interval_seconds:3,cache_mode:'objects',ccache_size_mb:256,compile_process_limit:2});
-  els.check.onclick();
-  await flush();
-  assert.equal(els.direct.hidden,false);
-  els.device.value='probe.yaml';
+  assert.equal(els.direct.open,true);
+  assert.equal(els.device.children[1].value,job.name);
+  els.device.value=job.name;
   els.device.onchange();
   assert.equal(els.build.disabled,false);
   els.build.onclick();
   await flush();
+  assert.deepEqual(paths.slice(-3),['./status','./devices','./build']);
+  assert.equal(els.direct.open,false);
+  assert.equal(els.time.textContent,'30 min 00 s');
+  assert.equal(els.elapsed.textContent,'01:33');
+  assert.equal(els.run.href,'https://github.com/user/esp/actions/runs/100');
+  assert.equal(els.cache.textContent,'Toolchains, Compiler');
+  assert.equal(els.phases.children[3].attrs['aria-current'],'step');
+  assert.equal(els.progress.attrs['aria-valuenow'],'3');
+  assert.equal(els.fill.style.width,'60%');
+  assert.match(els.stageCount.textContent,/4 von 5/);
+  assert.equal(els.newBuild.hidden,true);
+  els.stop.onclick();
+  await flush();
+  assert.equal(els.box.hidden,true);
+  assert.equal(els.banner.textContent,'');
+  assert.equal(els.phases.children[3].className,'stopped');
+  assert.match(els.recent.textContent,/Abgebrochen/);
+  assert.equal(els.stop.hidden,true);
+
+  els.moreHistory.onclick();
+  await flush();
+  assert.equal(els.home.hidden,true);
+  assert.equal(els.history.hidden,false);
+  s.recent.unshift({...job,name:'<b>Küche</b>.yaml',run:101,phase:'return',status:'success'});
+  s.revision++;
+  await poll();
+  await flush();
+  assert.match(els.historyRows.textContent,/<b>Küche<\/b>/);
+  assert.equal(els.fill.style.width,'100%');
+  assert.ok(els.phases.children.every(li=>li.className==='done'));
+  els.search.value='küche';
+  els.search.oninput();
+  assert.doesNotMatch(els.historyRows.textContent,/probe.yaml/);
+  els.filter.value='cancelled';
+  els.filter.onchange();
+  assert.match(els.historyRows.textContent,/Keine passenden/);
+  els.search.value='#100';
+  els.search.oninput();
+  assert.match(els.historyRows.textContent,/probe.yaml/);
+  els.tabHistory.onkeydown({key:'ArrowRight',preventDefault(){}});
+  await flush();
+  assert.ok(els.tabCache.focused);
+  assert.equal(els.cacheView.hidden,false);
+  assert.equal(els.cacheCard.parent,els.cacheDetail);
+  assert.match(els.cacheRows.textContent,/probe.yaml/);
+  assert.equal(els.totalCache.textContent,'384 MB');
+  cache.limit_gb=null;
+  await els.reloadCache.onclick();
+  assert.equal(paths.at(-1),'./cache?refresh=1');
+  assert.equal(els.freeLine.hidden,true);
+  assert.equal(els.ratioLabel.textContent,'YAMLs');
+  cache={error:'Ausfall'};
+  await els.reloadCache.onclick();
+  assert.match(els.cacheError.textContent,/Ausfall.*Letzter/);
+  assert.equal(els.totalCache.textContent,'384 MB');
+
+  s.lan=false;
+  Object.assign(s.settings,{build_port:16543,workflow_file:'custom.yaml',
+    build_timeout_minutes:40,runner_start_timeout_minutes:6,log_interval_seconds:15,
+    poll_interval_seconds:3,cache_mode:'objects',ccache_size_mb:256,compile_process_limit:2});
+  els.tabSettings.onclick();
+  const slowPoll=poll();
+  await els.check.onclick();
+  await slowPoll;
+  assert.equal(els.checkResult.textContent,'Zugriff erfolgreich');
   assert.equal(els.endpoint.textContent,'127.0.0.1:16543');
   assert.equal(els.workflowLink.href,'https://github.com/user/esp/actions/workflows/custom.yaml');
   assert.equal(els.startLimit.textContent,'6 min');
   assert.equal(els.buildLimit.textContent,'40 min');
-  assert.equal(els.processes.textContent,2);
+  assert.equal(els.processes.textContent,'2');
   assert.match(els.mode.textContent,/Nur Objekte.*256 MB/);
   assert.equal(els.logInterval.textContent,'Alle 15 s');
   assert.equal(els.pollInterval.textContent,'Alle 3 s');
-  assert.deepEqual(paths.slice(-2),['./check','./build']);
-  assert.equal(els.cache.textContent,'Toolchains, Compiler');
-  // A new installation must expose the guide and must not keep
-  // re-opening it every 2 seconds after the user has collapsed it.
-  s.repo = '';
-  s.paired = s.active = s.ready = false;
-  paths.length = 0;
-  let poll;
-  vm.runInNewContext(script,{
-    ...ctx, setInterval(fn){poll=fn}
-  });
+  assert.ok(els.error.hidden);
+
+  // The guide opens just once on a fresh install and works without GitHub.
+  s.repo='';
+  s.paired=false;
+  s.recent=[];
+  paths.length=0;
+  start();
   await flush();
   assert.equal(els.setup.open,true);
+  assert.equal(els.setup.parent,els.setupHome);
   assert.equal(els.workflowLink.hidden,true);
   assert.equal(els.releasesLink.hidden,true);
-  els.toStatus.onclick();
+  assert.equal(els.totalCache.textContent,'–');
+  els.toStatus.onclick({preventDefault(){}});
   await poll();
   assert.equal(els.setup.open,false);
+  assert.equal(els.setup.parent,els.setupSettings);
+  assert.equal(els.settings.hidden,false);
   assert.deepEqual(paths,['./status','./status']);
   s.paired=true;
+  s.repo='user/esp';
   s.settings.direct_build_enabled=false;
   s.settings.cache_enabled=false;
   await poll();
-  assert.equal(els.direct.hidden,true);
+  assert.equal(els.newBuild.hidden,true);
   assert.equal(els.mode.textContent,'Aus');
   assert.equal(paths.at(-1),'./status');
-  console.log('UI and setup guide OK');
-})().catch(err=>{console.error(err); process.exitCode = 1});
+  console.log('Dashboard tabs, phase markers, history, cache, settings and setup guide OK');
+})().catch(err=>{console.error(err); process.exitCode=1;});

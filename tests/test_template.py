@@ -66,7 +66,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(Path(name).is_absolute())
                 self.assertNotIn("..",Path(name).parts)
                 self.assertNotIn(Path(name).name, {"options.json","secrets.yaml","identity.json",
-                                                 "build-cache.key","cache-generations.json"})
+                                                 "build-cache.key","cache-generations.json","build-history.json"})
                 self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
                                  f"Refresh template with python3 bridge/repo_template.py ({name})")
                 self.assertNotIn(bridge.remote.repo.encode(), archive.read(name))

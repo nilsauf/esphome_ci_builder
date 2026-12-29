@@ -232,15 +232,30 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
     async def test_live_logs_and_new_runner_per_build(self):
         self.proceed.clear()
         logs = []
+        history = self.bridge.history
+        advance = MagicMock(wraps=history.advance)
+        history.advance = advance
         first = asyncio.create_task(self.request(logs=logs))
         async with asyncio.timeout(5):
             while "private build output" not in logs:
                 await asyncio.sleep(.02)
         self.assertFalse(first.done())
-        self.assertEqual(self.bridge.status()["links"], 1)
+        state = self.bridge.status()
+        self.assertEqual(state["links"], 1)
+        self.assertEqual(state["current"]["phase"], "compile")
+        self.assertEqual(state["current"]["name"], "device.yaml")
+        self.assertEqual(state["current"]["run"], 41)
+        self.assertEqual(state["current"]["cache"], "Leer · neuer Build")
+        self.assertEqual(state["recent"], [])
+        self.assertNotIn("private build output", json.dumps(state))
         self.proceed.set()
         self.assertEqual(await first, 0)
         self.assertEqual(await self.wait_runner(), 0)
+        self.assertEqual([call.args[0] for call in advance.call_args_list],
+                         ["runner", "project", "prepare", "compile", "return"])
+        self.assertIsNone(self.bridge.status()["current"])
+        self.assertEqual(self.bridge.status()["recent"][0]["status"], "success")
+        self.assertEqual(app.Bridge({}).history.completed(), history.completed())
         self.assertEqual(logs.count("private build output"), 1)
         self.assertIn("last line", logs)
         self.assertEqual(self.redirects, 1)
@@ -254,6 +269,8 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.wait_runner(), 0)
         self.assertEqual(self.warm, [False, True])
         self.assertEqual(self.bridge.status()["cache"], "Toolchains")
+        self.assertEqual([item["run"] for item in history.completed()], [42, 41])
+        self.assertEqual(history.completed()[0]["cache"], "Toolchains")
         self.assertEqual(len(self.inputs), 2)
         self.assertNotEqual(self.inputs[0]["bridge_public"], self.inputs[1]["bridge_public"])
         self.assertNotEqual(self.inputs[0]["channel"], self.inputs[1]["channel"])
@@ -290,8 +307,19 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
     async def test_corrupt_firmware_never_installed(self):
         self.tamper = x.RESULT
         self.assertEqual(await self.request(), 1)
+        self.assertEqual(self.bridge.status()["recent"][0]["status"], "failed")
         self.assertFalse((self.builds/"abcd/.esphome").exists())
         self.assertFalse(self.releases)
+
+    async def test_local_firmware_publication_failure_overrides_runner_success(self):
+        with patch.object(compiler.t.FirmwareStore, "publish", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                await self.request()
+        self.assertEqual(await self.wait_runner(), 0)
+        await self.bridge.builds.wait()
+        row = self.bridge.status()["recent"][0]
+        self.assertEqual((row["status"],row["phase"]), ("failed","return"))
+        self.assertNotIn("disk full", self.bridge.history.path.read_text())
 
     async def test_corrupt_log_is_skipped_without_losing_firmware(self):
         self.tamper = "log-0000.enc"
@@ -345,6 +373,9 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
                 await first
             await self.bridge.builds.wait()
         self.assertEqual(self.cancelled, [41])
+        item = self.bridge.history.completed()[0]
+        self.assertEqual((item["status"], item["phase"], item["cache"]),
+                         ("cancelled", "runner", "Unbekannt"))
         self.assertFalse(self.calls)
         self.assertFalse(self.releases)
 

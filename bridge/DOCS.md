@@ -1,10 +1,29 @@
-# ESPHome GitHub Bridge 0.7.0
+# ESPHome GitHub Bridge 0.8.0
 
 Das Add-on nimmt Builds von ESPHome entgegen und startet GitHub Actions bei Bedarf. Der GitHub-Runner verarbeitet das Konfigurationspaket mit den für die Firmware benötigten Geheimnissen.
 
+## Dashboard
+
+- **Übersicht** zeigt den Empfänger, das Repository, den aktuellen oder letzten Build, die Cache-Belegung und die letzten vier Ergebnisse. **Neuer Build** öffnet die Geräteauswahl, wenn der Direktbuild aktiviert und der Empfänger gekoppelt ist.
+- **Verlauf** zeigt die letzten 100 abgeschlossenen Builds dieser Brücke. Suche nach YAML, Kennung oder GitHub-Lauf und filtere nach Ergebnis. Der Link öffnet den zugehörigen Lauf in GitHub Actions.
+- **Cache** zeigt Größe, Anzahl und letzten Zugriff je YAML auf dem Standardbranch. Die Anzeige trennt Toolchains und Compiler-Objekte. Soweit GitHub die Werte meldet, zeigt der Ring auch den übrigen Cache des Repos und den freien Speicher. Bei fehlender Zuordnung zum lokalen Verlauf steht am Eintrag eine kurze Kennung.
+- **Einstellungen** enthält die aktiven Werte, den Verbindungstest, die Kopplungsverwaltung und die Anleitung mit Repo-Vorlage. Ohne eingetragenes Repo öffnet die Anleitung auch auf der Übersicht.
+
+**Fortschritt lesen**
+
+Der Balken zählt abgeschlossene Phasen. Die Markierungen stehen für Runner-Start, Projektübertragung, Vorbereitung mit Cache-Abruf, Kompilierung und Rückgabe. Der aktuelle Schritt ist hervorgehoben. Die Kompilierung kann deutlich länger dauern als die anderen Schritte. Die Uhr zeigt die bisherige Laufzeit. Der Countdown darunter bezieht sich auf das Übertragungslimit. Die Compiler-Ausgabe bleibt in ESPHome.
+
+Die Ansicht fragt den lokalen Status alle zwei Sekunden ab. Kurze Phasen können zwischen zwei Abfragen liegen. Die Cache-Daten werden bei geöffneter Übersicht oder Cache-Ansicht etwa jede Minute aktualisiert. **Aktualisieren** fordert frühestens nach zehn Sekunden neue Daten von GitHub an. Nach erfolgreichem Build oder Clean fragt die Brücke beim nächsten Abruf erneut an. GitHub kann die Cache-Sicherung erst später anzeigen. Bei einem Fehler bleiben verfügbare Messwerte mit Zeitstempel und Warnung sichtbar.
+
+**Verlauf und Datenschutz**
+
+Ein Build zählt als erfolgreich, sobald der lokale Empfänger die Firmware übernommen hat. Das Flashen erfolgt separat in ESPHome. Nach einem unerwarteten Neustart kennzeichnet die Brücke einen offenen Eintrag als **Unterbrochen**. Die angezeigte Mindestdauer reicht bis zur letzten gespeicherten Phase.
+
+Die Datei `/data/build-history.json` enthält lokal den YAML-Dateinamen, den Hash des relativen Pfads, Repository, Lauf-ID, Startzeit, Dauer, Phase, Ergebnis und Cache-Status. Projektinhalt, Compiler-Ausgabe und Token bleiben aus dem Verlauf heraus. **Kopplung löschen** lässt den Verlauf bestehen. Die Repo-Vorlage enthält ausschließlich die freigegebenen Quelldateien.
+
 ## Eigenes Build-Repo einrichten
 
-Du kannst die App bereits ohne Repo-URL und Token starten. Öffne die Weboberfläche und klappe **Eigenes Build-Repo einrichten** auf. **Repo-Vorlage herunterladen** liefert die zum Add-on passende Datei `esphome-build-repo.zip`. Die App erstellt dabei kein GitHub-Repo und lädt keine Daten hoch.
+Du kannst die App bereits ohne Repo-URL und Token starten. Öffne die Weboberfläche und gehe zu **Einstellungen → Eigenes Build-Repo einrichten**. **Repo-Vorlage herunterladen** liefert die zum Add-on passende Datei `esphome-build-repo.zip`. Die App erstellt dabei kein GitHub-Repo und lädt keine Daten hoch.
 
 ### 1. Vorlage und privates Repo
 
@@ -55,7 +74,7 @@ Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/
 | `workflow_file` | `esphome-remote.yml` | Dateiname in `.github/workflows/` auf dem Standardbranch, ohne Pfad. Bei Umbenennung auch im Repo ändern. |
 | `listen_lan` | `true` | Empfang auf allen IPv4-Schnittstellen. Bei `false` nur auf `127.0.0.1`. |
 | `build_port` | `16055` | Freier TCP-Port von 1024 bis 65535. 18099 ist für Ingress reserviert. Port auch in der ESPHome-Kopplung ändern. |
-| `direct_build_enabled` | `true` | Geräteliste und **Build starten** im Add-on. Bei `false` bleiben Builds aus der ESPHome-Oberfläche möglich. |
+| `direct_build_enabled` | `true` | Geräteliste und **Neuer Build** im Add-on. Bei `false` bleiben Builds aus der ESPHome-Oberfläche möglich. |
 | `esphome_slug` | `5c53de3b_esphome` | Kennung des lokalen Device Builders für Geräteliste und Direktbuild. |
 | `runner_start_timeout_minutes` | `10` | 1 bis 30 Minuten ab Workflow-Startanforderung bis zum Runner-Schlüssel, einschließlich GitHub-Warteschlange. |
 | `build_timeout_minutes` | `25` | 5 bis 60 Minuten für Cache-Abruf, Kompilierung und Ergebnis-Upload. |
@@ -63,7 +82,7 @@ Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/
 | `cache_enabled` | `true` | Verschlüsselte GitHub-Caches je Haupt-YAML wiederherstellen und sichern. |
 | `cache_mode` | `all` | Bei aktivem Cache beide Gruppen, mit `tools` nur Toolchains oder mit `objects` nur Compiler-Objekte übertragen. Clean entfernt immer beide Gruppen der betroffenen YAML. |
 | `ccache_size_mb` | `512` | 64 bis 2048 MB je ccache-Verzeichnis auf dem Runner. Für den gesamten GitHub-Speicher gilt eine separate Grenze. |
-| `log_interval_seconds` | `12` | Alle 10 bis 60 Sekunden neue Compiler-Ausgabe hochladen. Der letzte Block geht sofort nach dem Build an GitHub. |
+| `log_interval_seconds` | `12` | Alle 10 bis 60 Sekunden neue Compiler-Ausgabe hochladen. Startmeldung und letzter Block gehen sofort an GitHub. |
 | `poll_interval_seconds` | `5` | Alle 3 bis 30 Sekunden nach neuen Dateien auf GitHub sehen. Kürzere Intervalle verbrauchen mehr API-Anfragen. |
 
 **Beispiele für die Anpassung**
@@ -74,7 +93,7 @@ Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/
 - **Kleinere Cache-Übertragungen** – Mit `cache_mode: tools` bleiben die Toolchains im GitHub-Cache und die Compiler-Objekte werden pro Build neu erzeugt.
 - **Nur ein HA-Host** – Bei lokaler Kopplung mit `127.0.0.1` kannst du `listen_lan: false` wählen. Falls du ausschließlich aus ESPHome installierst, kannst du zusätzlich `direct_build_enabled: false` setzen.
 
-**GitHub prüfen** liest Repo, Workflow und Releases. Der erste Build prüft den Schreibzugriff.
+**Einstellungen → GitHub prüfen** liest Repo, Workflow und Releases. Der erste Build prüft den Schreibzugriff.
 
 ## Einmal koppeln
 
@@ -86,16 +105,22 @@ Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/
 
 Wähle im ursprünglichen ESPHome Device Builder **Installieren → Manuell herunterladen** für `examples/probe.yaml`. Flashe die Probe nicht. Erst ein echter Kompilierauftrag startet einen Runner. Die Installation eines echten Geräts über OTA oder USB bleibt bei ESPHome.
 
-Das Add-on erstellt pro Build einen unveröffentlichten Release-Entwurf. Es tauscht mit dem Runner öffentliche Einmalschlüssel aus. Projekt, Log-Blöcke und Firmware werden verschlüsselt als Dateien dieses Entwurfs übertragen. Compiler-Logs erscheinen in ESPHome blockweise. Standardmäßig bündelt der Runner die Ausgabe alle 12 Sekunden, die Brücke fragt alle 5 Sekunden nach neuen Dateien. Die Brücke löscht den Entwurf nach der Übertragung. Der Runner beendet sich nach dem Build und der Cache-Sicherung automatisch.
+Das Add-on erstellt pro Build einen unveröffentlichten Release-Entwurf. Es tauscht mit dem Runner öffentliche Einmalschlüssel aus. Projekt, Log-Blöcke und Firmware werden verschlüsselt als Dateien dieses Entwurfs übertragen. Compiler-Logs erscheinen in ESPHome blockweise. Der Runner meldet den Kompilierstart sofort und bündelt die weitere Ausgabe standardmäßig alle 12 Sekunden. Die Brücke fragt alle 5 Sekunden nach neuen Dateien. Die Brücke löscht den Entwurf nach der Übertragung. Der Runner beendet sich nach dem Build und der Cache-Sicherung automatisch.
 
-- **Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Diese Zusatzfunktion setzt eine Kopplung mit 127.0.0.1 voraus.
+- **Neuer Build → Gerät auswählen → Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Diese Zusatzfunktion setzt eine Kopplung mit 127.0.0.1 voraus.
 - **Build abbrechen** verwirft auch die bereits bei der Brücke wartenden Builds. Ein Abbruch im Device Builder betrifft nur den jeweiligen Auftrag.
 - **Kopplung löschen** entfernt auch den lokalen Cache-Hauptschlüssel.
 - Bei einer Warnung zur Löschung prüfe **Releases** und **Actions**. Die App versucht vor dem nächsten Build erneut, ihre bekannten Entwürfe zu entfernen. Starte fehlgeschlagene Läufe über ESPHome neu.
 
+## Update von 0.7.0
+
+Beende laufende Builds und sichere die Add-on-Daten. Ersetze den lokalen Ordner `bridge/` vollständig einschließlich `repo-assets.zip` und baue das Add-on neu. Aktualisiere auch das private Build-Repo mit der passenden Vorlage. Der neue Runner meldet den Beginn der Kompilierung sofort nach der Cache-Vorbereitung. Der bisherige Runner meldet ihn erst mit dem ersten regulären Log-Block.
+
+Einstellungen, Kopplung und Cache-Schlüssel bleiben verwendbar. Der Verlauf beginnt mit den ab Version 0.8.0 angenommenen Builds. Ältere GitHub-Läufe werden nicht importiert.
+
 ## Update von 0.6.0
 
-Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.7.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
+Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.8.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
 
 Die fünf bisherigen Einstellungen, die Kopplung und die vorhandenen YAML-Caches bleiben verwendbar. Neue Optionen übernehmen ihre Standardwerte. Prüfe nach dem Neustart **Aktive Einstellungen** und teste die Probe über **Installieren → Manuell herunterladen**.
 

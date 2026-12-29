@@ -1,60 +1,108 @@
 <!doctype html>
 <html lang="de">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ESPHome · GitHub Bridge</title>
-<style>
-:root{color-scheme:light dark;--ink:#172a38;--fg:#536573;--bg:#f4f7f9;--panel:#fff;--line:#d5dfe5;--active:#006e64;--pale:#e2f5ef;--warn:#a34031}
-@media(prefers-color-scheme:dark){:root{--ink:#e0eaf0;--fg:#afc1cb;--bg:#10191f;--panel:#17252e;--line:#344650;--active:#6ee6cc;--pale:#143d36;--warn:#ffa999}}
-*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0}main{max-width:710px;margin:6vh auto;padding:0 20px}
-h1{font-size:clamp(25px,5vw,36px);letter-spacing:-.04em;margin:0 0 22px}p,small,dt,footer{color:var(--fg)}.label{font-weight:700;letter-spacing:.13em;color:var(--active);font-size:12px}
-section{padding:clamp(16px,4vw,27px);background:var(--panel);border:1px solid var(--line);border-radius:16px}
-h2{font-size:20px;line-height:1.35;margin:0}#status{border-left:4px solid var(--line);padding-left:12px}#status.on{border-color:var(--active)}
-dl{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;font-size:15px;margin:23px 0}
-dd{text-align:right;margin:0;font-weight:600;overflow-wrap:anywhere}dt,dd{border-bottom:1px solid var(--line);padding:0 0 9px}
-button{color:white;background:#006e64;border:1px solid transparent;padding:12px 18px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
-button:disabled{opacity:.45;cursor:default}#stop,#reset{background:transparent;color:var(--warn);border-color:var(--line)}
-#reset{font-size:14px;padding:7px 10px}a{color:var(--active)}footer{font-size:14px;margin:20px 2px}
-pre{font:14px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:var(--pale);padding:14px;border-radius:8px}
-#action{display:flex;flex-wrap:wrap;gap:14px;align-items:center}#error{color:var(--warn)}code{font-size:1em}
-#check,#refresh{background:transparent;color:var(--active);border-color:var(--line)}
-#direct{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
-select{display:block;width:100%;margin:8px 0 14px;padding:12px;background:var(--panel);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:8px}
-#direct small{display:block;margin:10px 0}#automation,#outcome{font-size:15px;margin:12px 0}
-#outcome{color:var(--ink);font-weight:600}#check,#refresh{font-size:14px}
-@media(max-width:480px){main{margin:20px auto;padding:0 12px}dl{font-size:13px;gap:8px}#direct button{width:100%;margin-bottom:6px}}
-#setup{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:0 0 16px;overflow-wrap:anywhere;--inset:clamp(16px,4vw,27px)}
-#setup summary,#settings summary{font-weight:650;cursor:pointer;color:var(--active)}
-#setup>summary{display:flex;align-items:center;gap:14px;list-style:none;padding:17px var(--inset)}
-#setup>summary::-webkit-details-marker{display:none}
-#setup>summary:after{content:"";margin:0 4px 4px auto;flex:0 0 8px;height:8px;transform:rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0}
-#setup[open]>summary:after{transform:rotate(225deg);margin-bottom:-4px}
-#setup svg{width:24px;flex-shrink:0}
-#setup small{display:block;font-weight:400;font-size:14px}
-.steps{padding:0 var(--inset);margin:0;list-style:none;counter-reset:step;font-size:15px}
-.steps>li{position:relative;padding:20px 0 20px 40px;border-top:1px solid var(--line);counter-increment:step}
-.steps>li:before{content:counter(step);position:absolute;top:19px;left:0;background:var(--pale);color:var(--active);border-radius:50%;font-weight:700;width:28px;line-height:28px;text-align:center}
-.steps h3{margin:0;font-size:17px}
-.steps p,.files,.steps pre{margin:10px 0}
-.steps p:last-child{margin-bottom:0}
-.steps code{font:0.93em ui-monospace,monospace;color:var(--ink)}
-.files{padding-left:18px;color:var(--fg)}
-.files li+li{margin-top:7px}
-.more{margin-top:12px}
-.more summary{padding:4px 0}
-.download{display:inline-flex;align-items:center;gap:8px;font-weight:650;padding:11px 15px;border-radius:8px;text-decoration:none;background:#006e64;color:white}
-#setup .download svg{width:18px}
-.download:hover{background:#00584f}
-.steps .notice{border-left:3px solid var(--active);background:var(--pale);color:var(--ink);padding:10px 14px}
-#action{scroll-margin:20px}
-#settings{margin:20px 0 0;border-top:1px solid var(--line);padding-top:16px}
-#settings dl{margin:16px 0 8px}#settings small{display:block}
-#settings dd{min-width:0}
-@media(max-width:480px){.steps>li{padding-left:0}.steps h3{padding-left:38px;min-height:28px}#setup>summary{gap:9px}#setup>summary svg{width:20px}.download{padding:11px 10px;font-size:14px}}
-</style>
-<main>
-<div class="label">ESPHOME / GITHUB ACTIONS</div>
-<h1>Remote-Buildserver</h1>
+<link rel="stylesheet" href="./ui.css">
+<script defer src="./ui.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 1v3m4-3v3m4-3v3M8 20v3m4-3v3m4-3v3M1 8h3m-3 4h3m-3 4h3M20 8h3m-3 4h3m-3 4h3M8 13l4-4 4 4m-6-1v3h4v-3"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+<symbol id="past" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 5v6h6M12 7v5l3 2"/></symbol>
+<symbol id="db" viewBox="0 0 24 24"><path d="M3 6c0-5.3 18-5.3 18 0s-18 5.3-18 0Zm0 0v12c0 5.3 18 5.3 18 0V6M3 12c0 5.3 18 5.3 18 0"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10M3 18h10m5 0h3M3 12h8m5 0h5"/><circle cx="8.5" cy="6" r="2.5"/><circle cx="13.5" cy="12" r="2.5"/><circle cx="15.5" cy="18" r="2.5"/></symbol>
+<symbol id="server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.3M6 17.5h.3"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M5 18V5q0-2 2-2h13v18H7c-3 0-3-5 0-5h13M9 3v13"/></symbol>
+<symbol id="reload" viewBox="0 0 24 24"><path d="M21 10a9 9 0 0 0-15-5L3 8M3 3v5h5m-5 6a9 9 0 0 0 15 5l3-3m0 5v-5h-5"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+</defs>
+</svg>
+<header><div class="wrap bar">
+<div class="brand"><span class="logo"><svg><use href="#chip"/></svg></span>ESPHome<span>GitHub Bridge</span></div>
+<nav role="tablist" aria-label="Dashboard">
+<button type="button" role="tab" id="tabHome" aria-controls="home" aria-selected="true"><svg><use href="#grid"/></svg>Übersicht</button>
+<button type="button" role="tab" id="tabHistory" aria-controls="history" aria-selected="false" tabindex="-1"><svg><use href="#past"/></svg>Verlauf</button>
+<button type="button" role="tab" id="tabCache" aria-controls="cacheView" aria-selected="false" tabindex="-1"><svg><use href="#db"/></svg>Cache</button>
+<button type="button" role="tab" id="tabSettings" aria-controls="settings" aria-selected="false" tabindex="-1"><svg><use href="#tune"/></svg>Einstellungen</button>
+</nav>
+</div></header>
+<main class="wrap">
+<p id="error" hidden role="alert" class="alert"></p>
+<p id="automation" hidden role="status" class="alert"></p>
+<p id="outcome" hidden role="status" class="notice"></p>
+<p id="historyWarning" hidden class="alert"></p>
+<section role="tabpanel" aria-labelledby="tabHome" id="home">
+<div class="titleRow">
+<div><div class="row"><h1>Remote-Buildserver</h1><span id="paired" class="badge">Prüfe Status …</span></div>
+<div class="meta"><span><svg><use href="#server"/></svg><span id="endpoint">–</span></span><span><svg><use href="#book"/></svg><a id="repo" target="_blank" rel="noopener noreferrer">–</a></span></div>
+</div>
+<div class="actions">
+<button class="icon" id="reloadHome" title="Aktualisieren" aria-label="Übersicht aktualisieren"><svg><use href="#reload"/></svg></button>
+<button id="newBuild" class="primary" hidden><span aria-hidden="true">＋</span> Neuer Build</button>
+<button id="configure" hidden>Einrichten →</button>
+</div></div>
+<div id="setupHome"></div>
+<div id="box" class="panel" hidden>
+<h2>Mit ESPHome koppeln</h2>
+<p>Öffne in ESPHome <b>Settings → Send builds → Pair with a build server</b>. Verwende die oben angezeigte Adresse und den dort genannten Port. Vergleiche den Fingerabdruck und gib den Einmalschlüssel nur bei Übereinstimmung ein.</p>
+<pre id="banner"></pre>
+</div>
+<div class="layout">
+<article class="panel live">
+<div class="row spread">
+<div class="row identity"><span class="deviceIcon"><svg><use href="#chip"/></svg></span>
+<div><div class="row"><h2 id="jobTitle">Buildserver</h2><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
+<div id="receiver" class="muted">Empfänger startet …</div></div></div>
+<button id="stop" class="danger" hidden>Build abbrechen</button>
+</div>
+<div class="progressGroup">
+<div class="row spread"><strong id="status" role="status">Verbindung wird geprüft …</strong>
+<div class="row duration"><span id="clockLine" hidden><svg><use href="#clock"/></svg><b id="elapsed"></b></span><b id="stageCount"></b></div></div>
+<div id="progress" role="progressbar" aria-label="Abgeschlossene Build-Phasen" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+<div id="fill"></div></div>
+<ol id="phases"><li>Runner</li><li>Projekt</li><li>Vorbereitung</li><li>Kompilieren</li><li>Rückgabe</li></ol>
+</div>
+<div class="summary"><div><small>Cache beim Build</small><strong id="cache">–</strong></div>
+<div><small>Bis zum Übertragungslimit</small><strong id="time">–</strong></div></div>
+</article>
+<div id="cacheHome"></div>
+</div>
+<article class="panel tablePanel">
+<div class="row spread title"><h2>Letzte Builds</h2><button class="link" id="moreHistory">Gesamter Verlauf →</button></div>
+<div id="recent"></div>
+</article>
+</section>
+<section role="tabpanel" aria-labelledby="tabHistory" id="history" hidden>
+<div class="titleRow"><div><h1>Build-Verlauf</h1><p>Die letzten 100 abgeschlossenen Builds dieser Brücke.</p></div>
+<button id="reloadHistory"><svg><use href="#reload"/></svg>Aktualisieren</button></div>
+<article class="panel tablePanel">
+<div class="filters"><input type="search" id="search" placeholder="YAML oder GitHub-Lauf suchen" aria-label="Verlauf durchsuchen">
+<select aria-label="Status filtern" id="filter"><option value="">Alle Ergebnisse</option><option value="success">Erfolgreich</option><option value="failed">Fehlgeschlagen</option><option value="cancelled">Abgebrochen</option><option value="interrupted">Unterbrochen</option></select></div>
+<p id="historyError" role="alert" hidden class="alert"></p>
+<div id="historyRows"></div>
+</article>
+<p class="muted">Erfolgreich bedeutet, dass die Firmware lokal übernommen wurde. Das Flashen erfolgt in ESPHome.</p>
+</section>
+<section role="tabpanel" aria-labelledby="tabCache" id="cacheView" hidden>
+<div class="titleRow"><div><h1>Cache-Übersicht</h1><p id="cacheScope">Verschlüsselte GitHub-Caches dieser Brücke.</p></div>
+<button id="reloadCache"><svg><use href="#reload"/></svg>Aktualisieren</button></div>
+<div class="layout cacheLayout">
+<div id="cacheDetail"></div>
+<article class="panel"><h2>Speicher dieser Brücke</h2>
+<dl><dt>Toolchains</dt><dd id="totalTools">–</dd><dt>Compiler-Objekte</dt><dd id="totalObjects">–</dd><dt>Insgesamt</dt><dd id="totalCache">–</dd><dt>Stand</dt><dd id="asOf">–</dd></dl>
+<small>GitHub kann die Belegung zeitverzögert melden. Zum Leeren einer YAML in ESPHome „Clean Build Files“ wählen.</small></article>
+</div>
+<article class="panel tablePanel"><div class="title row spread"><h2>Cache je YAML</h2><span class="muted" id="filesCount"></span></div>
+<div id="cacheRows"></div></article>
+<p class="muted">Alle gespeicherten Versionen der jeweiligen YAML auf dem Standardbranch sind enthalten. Bei unbekannten Dateien erscheint die gekürzte Kennung.</p>
+</section>
+<section role="tabpanel" aria-labelledby="tabSettings" id="settings" hidden>
+<div class="titleRow"><div><h1>Einstellungen</h1><p>Änderungen in Home Assistant unter Konfiguration speichern und das Add-on neu starten.</p></div></div>
+<div id="setupSettings">
 <details id="setup">
 <summary>
 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6M9 11h4"/></svg>
@@ -112,34 +160,9 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </li>
 </ol>
 </details>
-<section>
-<h2 id="status" role="status">Verbindung wird geprüft …</h2>
-<dl>
-<dt>Repository</dt><dd id="repo">–</dd>
-<dt>ESPHome-Server</dt><dd id="receiver">–</dd>
-<dt>Verbindung</dt><dd><code id="endpoint">–</code></dd>
-<dt>Kopplung</dt><dd id="paired">–</dd>
-<dt>Build-Aufträge</dt><dd id="links">–</dd>
-<dt>Cache der YAML</dt><dd id="cache">–</dd>
-<dt>Bis zum Übertragungslimit</dt><dd id="time">–</dd>
-</dl>
-<p id="automation" hidden></p>
-<p id="outcome" hidden></p>
-<div id="action"><button id="check" disabled>GitHub prüfen</button><button id="stop" hidden>Build abbrechen</button><a id="run" target="_blank" rel="noopener noreferrer" hidden>GitHub-Lauf öffnen ↗</a></div>
-<div id="direct" hidden>
-<label for="device"><b>Direktbuild ohne Flashen</b></label>
-<select id="device"><option value="">Geräte laden …</option></select>
-<button id="build" disabled>Build starten</button>
-<button id="refresh">Liste neu laden</button>
-<small id="hint">Der Runner startet automatisch. Den Fortschritt siehst du im Device Builder.</small>
 </div>
-<p id="error" role="alert" hidden></p>
-<div id="box" hidden>
-<p>Öffne in ESPHome <b>Settings → Send builds → Pair with a build server</b>. Verwende die oben angezeigte Adresse und den dort genannten Port. Vergleiche den Fingerabdruck und gib den Einmalschlüssel nur bei Übereinstimmung ein.</p>
-<pre id="banner"></pre>
-</div>
-<details id="settings">
-<summary>Aktive Einstellungen</summary>
+<div class="layout preferences">
+<article class="panel"><h2>Aktive Einstellungen</h2>
 <dl>
 <dt>Workflow-Datei</dt><dd id="workflow">–</dd>
 <dt>Warten auf Runner</dt><dd id="startLimit">–</dd>
@@ -151,111 +174,31 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <dt>ESPHome-App</dt><dd id="slug">–</dd>
 <dt>Direktbuild im Add-on</dt><dd id="directMode">–</dd>
 </dl>
-<small>Ändere die Werte in Home Assistant unter Konfiguration und starte das Add-on neu. Zum Build-Zeitlimit kommen fünf Minuten für die Übertragung hinzu.</small>
-</details>
+<small>Zum Build-Zeitlimit kommen fünf Minuten für die Übertragung hinzu.</small>
+</article>
+<article class="panel"><h2>Verbindung</h2>
+<dl><dt>Repository</dt><dd id="repoName">–</dd><dt>Empfänger</dt><dd id="serverState">–</dd><dt>Port</dt><dd id="port">–</dd><dt>Im LAN erreichbar</dt><dd id="lan">–</dd><dt>Kopplung</dt><dd id="pairing">–</dd></dl>
+<div id="action" class="actions"><button id="check" disabled>GitHub prüfen</button><button id="reset" class="danger" hidden>Kopplung löschen</button></div>
+<p role="status" id="checkResult"></p>
+<small>Die Kopplung zu löschen entfernt auch den lokalen Cache-Hauptschlüssel. Der Build-Verlauf bleibt erhalten.</small></article>
+</div>
 </section>
-<footer>
-<p>Nach der Kopplung in ESPHome wie gewohnt „Installieren“ wählen. Jeder Build startet einen eigenen Runner. Logs erscheinen blockweise in ESPHome. Der Runner endet nach dem Build und der Cache-Sicherung automatisch.</p>
-<p>Beim Kompilieren erhält der Runner die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</p>
-<button id="reset" hidden>Kopplung löschen</button>
-</footer>
+<article class="panel cacheCard" id="cacheCard" hidden>
+<div class="row spread"><h2>GitHub-Cache</h2><svg><use href="#db"/></svg></div>
+<div class="cacheBody">
+<div id="ring" role="img" aria-label="Cache-Belegung"><div><b id="ratio">–</b><small id="ratioLabel">belegt</small></div></div>
+<div class="legend"><div>Toolchains<b id="tools">–</b></div><div>Objekte<b id="objects">–</b></div>
+<div id="otherLine" hidden>Sonstige<b id="other">–</b></div><div id="freeLine">Frei<b id="free">–</b></div></div>
+</div>
+<div class="row spread cacheFooter"><strong id="storage">Lade Cache …</strong><button class="link" id="moreCache">Details →</button></div>
+<small id="cacheError" hidden role="status"></small>
+</article>
+<dialog id="direct" aria-labelledby="dialogTitle">
+<div class="row spread"><h2 id="dialogTitle">Direktbuild ohne Flashen</h2><button class="icon" id="close" aria-label="Schließen">×</button></div>
+<label for="device">Gerät auswählen</label><select id="device"><option value="">Geräte laden …</option></select>
+<p id="hint"></p><div class="actions"><button class="primary" id="build" disabled>Build starten</button><button id="refresh">Liste neu laden</button></div>
+</dialog>
+<footer>ESPHome GitHub Bridge · 0.8.0 <span>Der Runner erhält beim Kompilieren die für das Gerät benötigten Konfigurationsdaten und Geheimnisse.</span></footer>
 </main>
-<script>
-const el = id => document.getElementById(id);
-let csrf = '', busy = false, loaded = false, initialized = false;
-el('toStatus').onclick = () => { el('setup').open = false; };
-async function devices() {
-  loaded = true;
-  el('build').disabled = true;
-  el('refresh').disabled = true;
-  try {
-    const response = await fetch('./devices', {cache:'no-store'});
-    const data = await response.json();
-    const names = data.devices || [];
-    const select = el('device');
-    select.replaceChildren(new Option(names.length ? 'Gerät auswählen' : 'Keine Geräte gefunden', ''));
-    for (const name of names) select.add(new Option(name,name));
-    el('hint').textContent = data.error || 'Der Runner startet automatisch. Für diesen Modus muss in ESPHome exact_required gesetzt sein.';
-  } catch(e) { el('hint').textContent = 'Geräteliste nicht erreichbar.' }
-  finally {el('refresh').disabled = false}
-}
-el('refresh').onclick = devices;
-el('device').onchange = () => {el('build').disabled = !el('device').value};
-el('check').onclick = () => update('check');
-el('build').onclick = () => {if(el('device').value) update('build')};
-function showSettings(s) {
-  const cfg = s.settings;
-  const port = cfg.build_port;
-  el('endpoint').textContent = s.lan ? 'HA-IP oder 127.0.0.1 · Port '+port : '127.0.0.1:'+port;
-  el('workflow').textContent = cfg.workflow_file;
-  el('startLimit').textContent = cfg.runner_start_timeout_minutes+' min';
-  el('buildLimit').textContent = cfg.build_timeout_minutes+' min';
-  el('processes').textContent = cfg.compile_process_limit || 'Automatisch';
-  const sizes = cfg.ccache_size_mb+' MB je ccache';
-  const modes = {all:'Toolchains und Objekte · '+sizes, tools:'Nur Toolchains', objects:'Nur Objekte · '+sizes};
-  el('mode').textContent = cfg.cache_enabled ? modes[cfg.cache_mode] : 'Aus';
-  el('logInterval').textContent = 'Alle '+cfg.log_interval_seconds+' s';
-  el('pollInterval').textContent = 'Alle '+cfg.poll_interval_seconds+' s';
-  el('slug').textContent = cfg.esphome_slug;
-  el('directMode').textContent = cfg.direct_build_enabled ? 'Aktiv' : 'Aus';
-}
-async function update(cmd = 'status') {
-  if (busy) return;
-  busy = true;
-  try {
-    const opt = cmd === 'status' ? {cache:'no-store'} :
-      {method:'POST', headers:{'X-Bridge-CSRF':csrf}};
-    if (cmd === 'build') {
-      opt.headers['Content-Type'] = 'application/json';
-      opt.body = JSON.stringify({configuration:el('device').value});
-    }
-    const res = await fetch('./' + cmd, opt);
-    if (!res.ok) throw Error(res.status);
-    const s = await res.json();
-    csrf = s.csrf;
-    el('receiver').textContent = s.receiver;
-    showSettings(s);
-    el('status').textContent = s.message;
-    el('status').classList.toggle('on',s.ready);
-    el('repo').textContent = s.repo || 'Bitte konfigurieren';
-    if (!initialized && !s.repo) el('setup').open = true;
-    initialized = true;
-    for (const [id,path] of [['workflowLink','actions/workflows/'+encodeURIComponent(s.settings.workflow_file)],
-                             ['releasesLink','releases']]) {
-      el(id).hidden = !s.repo;
-      if (s.repo) el(id).href = 'https://github.com/' + s.repo + '/' + path;
-    }
-    el('paired').textContent = s.paired ? 'Gespeichert' : 'Offen';
-    el('check').hidden = s.active;
-    el('check').disabled = s.active;
-    el('cache').textContent = s.cache || '–';
-    el('direct').hidden = !s.settings.direct_build_enabled || !s.paired || s.active;
-    if (!el('direct').hidden && !loaded) devices();
-    if (!s.paired || !s.settings.direct_build_enabled) loaded = false;
-    el('automation').textContent = s.warning || '';
-    el('automation').hidden = !s.warning;
-    el('outcome').textContent = s.result || '';
-    el('outcome').hidden = !s.result;
-    el('links').textContent = s.links;
-    const t = s.countdown;
-    el('time').textContent = s.ready ? Math.floor(t/60)+' min '+String(t%60).padStart(2,'0')+' s' : '–';
-    el('stop').hidden = !s.active;
-    el('stop').disabled = false;
-    el('reset').hidden = s.active || !s.paired;
-    el('box').hidden = !s.banner;
-    if (el('banner').textContent !== s.banner) el('banner').textContent = s.banner;
-    el('run').hidden = !s.run;
-    if (s.run) el('run').href = 'https://github.com/'+s.repo+'/actions/runs/'+s.run;
-    el('error').hidden = true;
-  } catch(e) {
-    el('error').textContent = 'Status unbekannt. Verbindung und GitHub-Lauf prüfen.';
-    el('error').hidden = false;
-    el('banner').textContent = '';
-  } finally {busy = false}
-}
-el('stop').onclick = () => {if(confirm('Build abbrechen? Laufende und bei der Brücke wartende Builds werden abgebrochen.')) update('stop')};
-el('reset').onclick = () => {if(confirm('Kopplung unwiderruflich entfernen? In ESPHome musst du den Server danach erneut koppeln.')) update('reset')};
-update();
-setInterval(() => update(), 2000);
-</script>
+</body>
 </html>

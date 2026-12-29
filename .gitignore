@@ -16,4 +16,5 @@ identity.json
 *.enc
 build-cache.key
 cache-generations.json
+build-history.json
 .actions-cache/

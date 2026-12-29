@@ -1,4 +1,4 @@
-# ESPHome GitHub Bridge 0.7.0
+# ESPHome GitHub Bridge 0.8.0
 
 Kopple den ESPHome Device Builder mit dem lokalen Home-Assistant-Add-on. Wähle im Device Builder **Installieren**. Sobald ein Kompilierauftrag beim Empfänger eintrifft, startet das Add-on einen eigenen GitHub-Actions-Lauf. Nach der Kompilierung schickt die Brücke die Firmware an ESPHome zurück. OTA, USB und der manuelle Download bleiben lokal.
 
@@ -8,9 +8,34 @@ Für die Verbindung zwischen Add-on und Runner genügen ausgehende HTTPS-Anfrage
 
 Die Offline-Tests verbinden Add-on und Runner über eine lokale Simulation der GitHub-API. Ein vollständiger Durchlauf mit GitHub, HA OS und einem echten ESPHome-Paar steht aus. Prüfe zuerst den Selbsttest und anschließend die Probe per manuellem Download. Der Adapter hängt von den internen CLI-Aufrufen und Projektpfaden der ESPHome-Version ab.
 
+## Dashboard
+
+- **Übersicht** zeigt den Empfänger, das Repository, den aktuellen oder letzten Build, die Cache-Belegung und die letzten vier Ergebnisse. **Neuer Build** öffnet die Geräteauswahl, wenn der Direktbuild aktiviert und der Empfänger gekoppelt ist.
+- **Verlauf** zeigt die letzten 100 abgeschlossenen Builds dieser Brücke. Suche nach YAML, Kennung oder GitHub-Lauf und filtere nach Ergebnis. Der Link öffnet den zugehörigen Lauf in GitHub Actions.
+- **Cache** zeigt Größe, Anzahl und letzten Zugriff je YAML auf dem Standardbranch. Die Anzeige trennt Toolchains und Compiler-Objekte. Soweit GitHub die Werte meldet, zeigt der Ring auch den übrigen Cache des Repos und den freien Speicher. Bei fehlender Zuordnung zum lokalen Verlauf steht am Eintrag eine kurze Kennung.
+- **Einstellungen** enthält die aktiven Werte, den Verbindungstest, die Kopplungsverwaltung und die Anleitung mit Repo-Vorlage. Ohne eingetragenes Repo öffnet die Anleitung auch auf der Übersicht.
+
+**Fortschritt lesen**
+
+Der Balken zählt abgeschlossene Phasen. Die Markierungen stehen für Runner-Start, Projektübertragung, Vorbereitung mit Cache-Abruf, Kompilierung und Rückgabe. Der aktuelle Schritt ist hervorgehoben. Die Kompilierung kann deutlich länger dauern als die anderen Schritte. Die Uhr zeigt die bisherige Laufzeit. Der Countdown darunter bezieht sich auf das Übertragungslimit. Die Compiler-Ausgabe bleibt in ESPHome.
+
+Die Ansicht fragt den lokalen Status alle zwei Sekunden ab. Kurze Phasen können zwischen zwei Abfragen liegen. Die Cache-Daten werden bei geöffneter Übersicht oder Cache-Ansicht etwa jede Minute aktualisiert. **Aktualisieren** fordert frühestens nach zehn Sekunden neue Daten von GitHub an. Nach erfolgreichem Build oder Clean fragt die Brücke beim nächsten Abruf erneut an. GitHub kann die Cache-Sicherung erst später anzeigen. Bei einem Fehler bleiben verfügbare Messwerte mit Zeitstempel und Warnung sichtbar.
+
+**Verlauf und Datenschutz**
+
+Ein Build zählt als erfolgreich, sobald der lokale Empfänger die Firmware übernommen hat. Das Flashen erfolgt separat in ESPHome. Nach einem unerwarteten Neustart kennzeichnet die Brücke einen offenen Eintrag als **Unterbrochen**. Die angezeigte Mindestdauer reicht bis zur letzten gespeicherten Phase.
+
+Die Datei `/data/build-history.json` enthält lokal den YAML-Dateinamen, den Hash des relativen Pfads, Repository, Lauf-ID, Startzeit, Dauer, Phase, Ergebnis und Cache-Status. Projektinhalt, Compiler-Ausgabe und Token bleiben aus dem Verlauf heraus. **Kopplung löschen** lässt den Verlauf bestehen. Die Repo-Vorlage enthält ausschließlich die freigegebenen Quelldateien.
+
+## Update von 0.7.0
+
+Beende laufende Builds und sichere die Add-on-Daten. Ersetze den lokalen Ordner `bridge/` vollständig einschließlich `repo-assets.zip` und baue das Add-on neu. Aktualisiere auch das private Build-Repo mit der passenden Vorlage. Der neue Runner meldet den Beginn der Kompilierung sofort nach der Cache-Vorbereitung. Der bisherige Runner meldet ihn erst mit dem ersten regulären Log-Block.
+
+Einstellungen, Kopplung und Cache-Schlüssel bleiben verwendbar. Der Verlauf beginnt mit den ab Version 0.8.0 angenommenen Builds. Ältere GitHub-Läufe werden nicht importiert.
+
 ## Update von 0.6.0
 
-Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.7.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
+Beende laufende Builds und sichere die Add-on-Daten. Aktualisiere den gesamten Inhalt des privaten Build-Repos und den kompletten lokalen Ordner `bridge/` einschließlich `repo-assets.zip` gemeinsam auf 0.8.0. Baue das Add-on neu. Die neue Version übermittelt Build-Optionen im verschlüsselten Projekt und setzt das Zeitlimit im Workflow. Der bisherige Workflow und das bisherige Übertragungsprotokoll sind damit inkompatibel.
 
 Die fünf bisherigen Einstellungen, die Kopplung und die vorhandenen YAML-Caches bleiben verwendbar. Neue Optionen übernehmen ihre Standardwerte. Prüfe nach dem Neustart **Aktive Einstellungen** und teste die Probe über **Installieren → Manuell herunterladen**.
 
@@ -23,7 +48,7 @@ Die fünf bisherigen Einstellungen, die Kopplung und die vorhandenen YAML-Caches
 
 ## 1. Privates Build-Repo und Token
 
-1. Entpacke das Gesamtpaket und kopiere den **Inhalt** von `esphome-gha/` in die Repo-Wurzel. Alternativ liefert das installierte Add-on unter **Eigenes Build-Repo einrichten → Repo-Vorlage herunterladen** den kompletten Inhalt direkt. Der versteckte Ordner `.github/` muss enthalten sein. Die [Anleitung im Add-on](bridge/DOCS.md) beschreibt GitHub Desktop und GitHub CLI.
+1. Entpacke das Gesamtpaket und kopiere den **Inhalt** von `esphome-gha/` in die Repo-Wurzel. Alternativ liefert das installierte Add-on unter **Einstellungen → Eigenes Build-Repo einrichten → Repo-Vorlage herunterladen** den kompletten Inhalt direkt. Der versteckte Ordner `.github/` muss enthalten sein. Die [Anleitung im Add-on](bridge/DOCS.md) beschreibt GitHub Desktop und GitHub CLI.
 2. Prüfe das Repo und erlaube ausschließlich vertrauenswürdigen Personen Schreibzugriff. Verwende ein eigenes privates Repo für die Brücke. Veröffentliche den Code auf dem Standardbranch und aktiviere Actions. Geräte-YAMLs, `secrets.yaml`, Token und HA-Daten gehören in keinen Commit.
 3. Der Workflow benötigt für den integrierten `GITHUB_TOKEN` das Recht `contents: write` für Release-Dateien. Der Workflow setzt es explizit. Organisationsrichtlinien dürfen es nicht blockieren. Du brauchst keine selbst angelegten Actions-Secrets.
 4. Erstelle einen [Fine-grained Personal Access Token](https://github.com/settings/personal-access-tokens/new) nur für dieses Repo. Wähle **Actions → Read and write** für Start, Status, Abbruch und Cache-Löschung und **Contents → Read and write** für die Entwürfe. Der Token hat damit auch Schreibzugriff auf Repo-Inhalte. Verwende eine begrenzte Laufzeit und speichere ihn nur im Add-on.
@@ -51,7 +76,7 @@ Kopiere den kompletten Ordner `bridge/` in die Freigabe `local_apps` deiner HA-O
 | `workflow_file` | `esphome-remote.yml` | Dateiname in `.github/workflows/` auf dem Standardbranch, ohne Pfad. Bei Umbenennung auch im Repo ändern. |
 | `listen_lan` | `true` | Empfang auf allen IPv4-Schnittstellen. Bei `false` nur auf `127.0.0.1`. |
 | `build_port` | `16055` | Freier TCP-Port von 1024 bis 65535. 18099 ist für Ingress reserviert. Port auch in der ESPHome-Kopplung ändern. |
-| `direct_build_enabled` | `true` | Geräteliste und **Build starten** im Add-on. Bei `false` bleiben Builds aus der ESPHome-Oberfläche möglich. |
+| `direct_build_enabled` | `true` | Geräteliste und **Neuer Build** im Add-on. Bei `false` bleiben Builds aus der ESPHome-Oberfläche möglich. |
 | `esphome_slug` | `5c53de3b_esphome` | Kennung des lokalen Device Builders für Geräteliste und Direktbuild. |
 | `runner_start_timeout_minutes` | `10` | 1 bis 30 Minuten ab Workflow-Startanforderung bis zum Runner-Schlüssel, einschließlich GitHub-Warteschlange. |
 | `build_timeout_minutes` | `25` | 5 bis 60 Minuten für Cache-Abruf, Kompilierung und Ergebnis-Upload. |
@@ -59,7 +84,7 @@ Kopiere den kompletten Ordner `bridge/` in die Freigabe `local_apps` deiner HA-O
 | `cache_enabled` | `true` | Verschlüsselte GitHub-Caches je Haupt-YAML wiederherstellen und sichern. |
 | `cache_mode` | `all` | Bei aktivem Cache beide Gruppen, mit `tools` nur Toolchains oder mit `objects` nur Compiler-Objekte übertragen. Clean entfernt immer beide Gruppen der betroffenen YAML. |
 | `ccache_size_mb` | `512` | 64 bis 2048 MB je ccache-Verzeichnis auf dem Runner. Für den gesamten GitHub-Speicher gilt eine separate Grenze. |
-| `log_interval_seconds` | `12` | Alle 10 bis 60 Sekunden neue Compiler-Ausgabe hochladen. Der letzte Block geht sofort nach dem Build an GitHub. |
+| `log_interval_seconds` | `12` | Alle 10 bis 60 Sekunden neue Compiler-Ausgabe hochladen. Startmeldung und letzter Block gehen sofort an GitHub. |
 | `poll_interval_seconds` | `5` | Alle 3 bis 30 Sekunden nach neuen Dateien auf GitHub sehen. Kürzere Intervalle verbrauchen mehr API-Anfragen. |
 
 **Beispiele für die Anpassung**
@@ -72,7 +97,7 @@ Kopiere den kompletten Ordner `bridge/` in die Freigabe `local_apps` deiner HA-O
 
 ### Verbinden und testen
 
-1. Wähle nach dem Neustart **GitHub prüfen**. Dies bestätigt Leserechte, privates Repo und aktiven Workflow. Die Schreibrechte werden beim ersten Build benötigt.
+1. Wähle nach dem Neustart **Einstellungen → GitHub prüfen**. Dies bestätigt Leserechte, privates Repo und aktiven Workflow. Die Schreibrechte werden beim ersten Build benötigt.
 2. Öffne im originalen Device Builder **Settings → Send builds → Pair with a build server**. Verbinde die LAN-IP des HA-Hosts und den angezeigten TCP-Port (Standard **16055**). Auf demselben Host im Host-Netz geht auch **127.0.0.1**. Vergleiche den Fingerabdruck vor der Eingabe des Einmalschlüssels. Bei abgelaufenem Kopplungsfenster starte die ungekoppelte App neu.
 3. Warte auf **Connected**. Aktiviere die automatische Weiterleitung, nur die Brücke als aktiven Empfänger, `exact_required` und keinen lokalen Pool. Device Builder, Add-on und Workflow müssen dieselbe ESPHome-Version verwenden. Passe das Basisimage in `bridge/Dockerfile`, `IMAGE` in `bridge/remote.py` und `ESP_IMAGE` im Workflow bei Bedarf gemeinsam an und teste erneut.
 4. Kopiere [examples/probe.yaml](examples/probe.yaml) als Testgerät in die oberste Ebene des Device Builders. Wähle **Installieren → Manuell herunterladen** und prüfe die Build-Ausgabe. Flashe die Probe nicht. Wiederhole den Download nach Ende des Workflows und prüfe den Cache.
@@ -100,11 +125,11 @@ Projekt, Logs und Ergebnis werden einzeln mit AES-256-GCM verschlüsselt und an 
 
 **Logs und Laufzeit**
 
-Standardmäßig bündelt der Runner die Ausgabe alle 12 Sekunden und am Ende. Die Brücke fragt alle 5 Sekunden nach neuen Blöcken. Rechne während der Kompilierung mit bis zu etwa 17 Sekunden Verzögerung plus API-Laufzeit. Je Intervall werden höchstens 1 MiB gepuffert. Fehlt ein Block oder ist er beschädigt, leitet die Brücke spätere Blöcke weiter und zeigt einen Hinweis an. Ein beschädigtes Firmwarepaket lehnt sie ab. Der normale Actions-Log enthält Betriebsinformationen. Die eigentliche Compiler-Ausgabe wird verschlüsselt übertragen. Die zusätzliche API-Nutzung unterliegt den GitHub-Limits.
+Der Runner meldet den Kompilierstart sofort und bündelt die weitere Ausgabe standardmäßig alle 12 Sekunden und am Ende. Die Brücke fragt alle 5 Sekunden nach neuen Blöcken. Rechne während der Kompilierung mit bis zu etwa 17 Sekunden Verzögerung plus API-Laufzeit. Je Intervall werden höchstens 1 MiB gepuffert. Fehlt ein Block oder ist er beschädigt, leitet die Brücke spätere Blöcke weiter und zeigt einen Hinweis an. Ein beschädigtes Firmwarepaket lehnt sie ab. Der normale Actions-Log enthält Betriebsinformationen. Die eigentliche Compiler-Ausgabe wird verschlüsselt übertragen. Die zusätzliche API-Nutzung unterliegt den GitHub-Limits.
 
 **Ein Auftrag pro Runner**
 
-Die Brücke verarbeitet Aufträge nacheinander. Die lokale Wartezeit vor dem Start eines Auftrags zählt nicht zum Start- oder Build-Zeitlimit. Öffnen des Installationsdialogs, Pairing und Logs ohne Kompilierung lösen keine Action aus. **Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Das setzt eine Kopplung mit 127.0.0.1 voraus. Vorabstart und Leerlaufbetrieb entfallen.
+Die Brücke verarbeitet Aufträge nacheinander. Die lokale Wartezeit vor dem Start eines Auftrags zählt nicht zum Start- oder Build-Zeitlimit. Öffnen des Installationsdialogs, Pairing und Logs ohne Kompilierung lösen keine Action aus. **Neuer Build → Gerät auswählen → Build starten** fordert optional über den lokalen Device Builder eine Kompilierung ohne Flashen an. Das setzt eine Kopplung mit 127.0.0.1 voraus. Vorabstart und Leerlaufbetrieb entfallen.
 
 | Zeitlimit | Standard |
 | --- | --- |
@@ -169,7 +194,10 @@ Starte nach dem Pairing einen manuellen Download der Probe im Device Builder. Wa
 | Modul | Aufgabe |
 | --- | --- |
 | `bridge/settings.py` | `Settings` prüft die Home-Assistant-Optionen. `BuildOptions` begrenzt die Einstellungen, die im Projekt zum Runner gelangen, und prüft sie dort erneut. |
-| `bridge/session.py` | `BuildSession` nimmt Aufträge an, steuert die Warteschlange und verarbeitet Abbrüche. |
+| `bridge/session.py` | `BuildSession` verarbeitet die Aufträge einzeln und wartet auf die Bestätigung der lokalen Firmware-Übernahme. |
+| `bridge/history.py` | `BuildHistory` führt den lokalen Verlauf und speichert Phasenwechsel sowie Ergebnisse. |
+| `bridge/cache_overview.py` | `CacheOverview` fasst die GitHub-Cache-Einträge je YAML zusammen und begrenzt die Abfragehäufigkeit. |
+| `bridge/index.html`, `bridge/ui.js` und `bridge/ui.css` | Dashboard mit relativen Ingress-Pfaden. Die Daten kommen über `/status`, `/history` und `/cache`. |
 | `bridge/remote.py` | `Remote` startet den Lauf, ruft Logs ab und verwaltet den Entwurf. |
 | `bridge/github_api.py` und `bridge/exchange.py` | Die GitHub-API, Entwürfe und verschlüsselten Dateien werden auf beiden Seiten gleich behandelt. |
 | `build_cache.py` | `Workspace.for_build()` stellt ein isoliertes Projekt und den Cache bereit. Erst `commit()` und das fehlerfreie Verlassen des Kontexts erlauben die Sicherung. |

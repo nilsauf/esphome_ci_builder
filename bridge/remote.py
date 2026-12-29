@@ -74,11 +74,10 @@ class Remote:
             raise
         return positive(response.get("workflow_run_id"))
 
-    async def purge(self, prefix):
-        branch = await self.branch()
+    async def cache_entries(self, prefix, branch):
         ref = "refs/heads/" + branch
         page = 1
-        ids = set()
+        entries = {}
         # Freeze the list before deleting. Removing page 1 first would skip
         # entries that slide back from page 2. Never rely on the API filter alone.
         while True:
@@ -88,14 +87,25 @@ class Remote:
             if not isinstance(rows, list):
                 raise Problem("GitHub-Cacheliste fehlt.")
             for row in rows:
+                if not isinstance(row, dict):
+                    continue
                 key = row.get("key", "")
                 cid = row.get("id")
-                if (row.get("ref") == ref and key.startswith(prefix)
+                if (row.get("ref") == ref and isinstance(key, str) and key.startswith(prefix)
                         and re.fullmatch(keys.ENTRY, key) and type(cid) is int and cid > 0):
-                    ids.add(cid)
-            if len(rows) < 100 or page * 100 >= response.get("total_count", float("inf")):
+                    entries[cid] = row
+            if len(rows) < 100:
+                break
+            total = response.get("total_count")
+            if type(total) is not int or total < 0:
+                raise Problem("GitHub meldet keine gültige Anzahl an Cache-Einträgen.")
+            if page * 100 >= total:
                 break
             page += 1
+        return list(entries.values())
+
+    async def purge(self, prefix):
+        ids = [row["id"] for row in await self.cache_entries(prefix, await self.branch())]
         for cid in sorted(ids):
             await self.github("DELETE", f"caches/{cid}")
         return len(ids)
@@ -140,14 +150,14 @@ class Remote:
         try:
             await recorded(create())
             await recorded(start())
-            await progress("Warte auf GitHub Actions …", run=run)
+            await progress("Warte auf GitHub Actions …", phase="runner", run=run)
             async with asyncio.timeout(self.start_timeout):
                 link = await self._connect(draft, run, pair)
                 connected = True
-            await progress("Übertrage verschlüsseltes Projekt …", ready=True)
+            await progress("Übertrage verschlüsseltes Projekt …", phase="project", ready=True)
             async with asyncio.timeout(self.build.transfer_seconds):
                 await link.put(x.PROJECT, x.encode(dict(meta, options=self.build.payload()), blob))
-                await progress("Runner bereitet den Build vor …")
+                await progress("Runner bereitet den Build vor …", phase="prepare")
                 result = await self._receive(link, run, progress, log)
                 received = True
                 return result
@@ -211,12 +221,13 @@ class Remote:
                     missing = True
                     continue
                 if not started:
-                    await progress("GitHub kompiliert …", hits=header.get("hits"))
+                    await progress("GitHub kompiliert …", phase="compile", hits=header.get("hits"))
                     started = True
                 for line in raw.decode("utf-8", "replace").splitlines():
                     for offset in range(0, max(1, len(line)), 12000):
                         await log(line[offset:offset+12000])
             if x.RESULT in files:
+                await progress("Empfange Build-Ergebnis …", phase="return")
                 header, firmware = x.decode(await link.read(files, x.RESULT))
                 if missing or header.get("logs") != index or header.get("truncated"):
                     await log("GitHub Actions · Ein Teil der Compiler-Ausgabe fehlt.")

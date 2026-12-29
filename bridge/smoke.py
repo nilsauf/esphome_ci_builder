@@ -29,6 +29,7 @@ async def fake_runner(reader, writer):
             await c.send(writer, {"event": "result", "rc": 0, "size": len(body)})
             writer.write(body)
             await writer.drain()
+            assert await c.receive(reader) == {"event": "published"}
     finally:
         writer.close()
 

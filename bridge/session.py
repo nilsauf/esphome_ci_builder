@@ -6,15 +6,18 @@ import time
 if __package__:
     from . import common as c, transfer as t, cache_keys as keys
     from .common import Problem
+    from .history import CHECKING
 else:
     import common as c
     import transfer as t
     import cache_keys as keys
     from common import Problem
+    from history import CHECKING
 
 
 class BuildSession:
-    def __init__(self, remote, dashboard, registry):
+    def __init__(self, remote, dashboard, registry, history, overview):
+        self.history, self.overview = history, overview
         self._remote = remote
         self._dashboard = dashboard
         self._registry = registry
@@ -36,7 +39,9 @@ class BuildSession:
         return self.active or self._serial.locked()
 
     def status(self):
-        return dict(active=self.active, ready=bool(self._end), message=self._message,
+        return dict(current=self.history.current(), recent=self.history.completed(4),
+                    revision=self.history.revision, history_warning=self.history.warning,
+                    active=self.active, ready=bool(self._end), message=self._message,
                     run=self._run_id, countdown=max(0, int(self._end - time.monotonic())),
                     links=len(self._jobs), cache=self._cache, result=self._result,
                     warning=self._remote.warning)
@@ -99,10 +104,13 @@ class BuildSession:
                 if command != "compile":
                     await self._clean(path, writer)
                 elif generation == self._generation and not reader.at_eof():
-                    await self._compile(path, reader, writer)
+                    self._cache = CHECKING if self._remote.cache_enabled else "Aus"
+                    with self.history.track(path, self._remote.repo, self._cache):
+                        await self._compile(path, reader, writer)
+                    self.overview.invalidate()
         except Exception as exc:
             msg = str(exc) if isinstance(exc, Problem) else "Build-Übertragung fehlgeschlagen."
-            self._message = msg
+            self._message = self._result = msg
             with suppress(OSError, TimeoutError):
                 await c.send(writer, {"event": "log", "line": msg})
                 await c.send(writer, {"event": "result", "rc": 1})
@@ -113,7 +121,6 @@ class BuildSession:
     async def _compile(self, path, reader, writer):
         self._run_id = None
         self._result = ""
-        self._cache = "Wird geprüft …" if self._remote.cache_enabled else "Aus"
         self._message = "Empfange Projekt …"
         await c.send(writer, {"event": "send"})
         request = await c.receive(reader)
@@ -141,6 +148,7 @@ class BuildSession:
                                                                   ("objects", "Compiler"))
                                          if key in hits) or "Leer · neuer Build")
                 await log("GitHub Actions · Cache " + self._cache)
+            self.history.advance(state.get("phase"), self._run_id, self._cache)
             await log("GitHub Actions · " + message)
 
         work = asyncio.create_task(self._remote.compile(meta, blob, progress, log))
@@ -149,13 +157,21 @@ class BuildSession:
             done, _ = await asyncio.wait((work, disconnected), return_when=asyncio.FIRST_COMPLETED)
             if disconnected in done:
                 self._message = "Build in ESPHome abgebrochen"
-                return
+                raise asyncio.CancelledError
+            # The next frame is the local publisher's acknowledgement.
+            disconnected.cancel()
+            await asyncio.gather(disconnected, return_exceptions=True)
             result = work.result()
             if result is None:
                 raise Problem("Kompilierung fehlgeschlagen. Ausgabe in ESPHome prüfen.")
             await c.send(writer, {"event": "result", "rc": 0, "size": len(result)})
             writer.write(result)
             await asyncio.wait_for(writer.drain(), 180)
+            try:
+                if await c.receive(reader, 180) != {"event": "published"}:
+                    raise Problem("Firmware-Übernahme nicht bestätigt.")
+            except (ConnectionError, TimeoutError) as exc:
+                raise Problem("Firmware-Übernahme nicht bestätigt.") from exc
             self._message = "Firmware an ESPHome übergeben"
         finally:
             self._end = 0
@@ -173,6 +189,7 @@ class BuildSession:
             self._result = ("Cache ungültig. Löschen bei GitHub fehlgeschlagen. "
                             "Actions-Schreibrecht prüfen und Clean wiederholen.")
             raise Problem(self._result) from exc
+        self.overview.invalidate()
         self._result = f"Cache geleert. {count} GitHub-Cache-Einträge gelöscht."
         await c.send(writer, {"event": "log", "line": self._result})
         await c.send(writer, {"event": "result", "rc": 0})

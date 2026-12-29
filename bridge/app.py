@@ -17,6 +17,8 @@ if __package__:
     from .common import Problem
     from .dashboard import Dashboard
     from .remote import Remote
+    from .history import BuildHistory
+    from .cache_overview import CacheOverview
     from .session import BuildSession
     from .settings import Settings, INGRESS_PORT
 else:
@@ -27,6 +29,8 @@ else:
     from common import Problem
     from dashboard import Dashboard
     from remote import Remote
+    from history import BuildHistory
+    from cache_overview import CacheOverview
     from session import BuildSession
     from settings import Settings, INGRESS_PORT
 
@@ -65,7 +69,9 @@ class Bridge:
         self.settings = settings = Settings.parse(options)
         self.remote = Remote(settings, DATA)
         self.dashboard = Dashboard(settings.esphome_slug, settings.build_port)
-        self.builds = BuildSession(self.remote, self.dashboard, self.registry)
+        self.history = BuildHistory(IDENTITY.with_name("build-history.json"))
+        self.overview = CacheOverview(self.remote, self.existing_registry, self.history)
+        self.builds = BuildSession(self.remote, self.dashboard, self.registry, self.history, self.overview)
         self.csrf = secrets.token_urlsafe(24)
         self.banner = self.notice = ""
         self.listen_lan = settings.listen_lan
@@ -83,6 +89,10 @@ class Bridge:
 
     def registry(self):
         return keys.Registry(IDENTITY.with_name("cache-generations.json"), cache_secret())
+
+    def existing_registry(self):
+        # Viewing cache usage must not create or replace a local key.
+        return self.registry() if IDENTITY.with_name("build-cache.key").exists() else None
 
     async def receiver(self):
         # The base image declares /config as a volume. Only touch our own tree.
@@ -175,9 +185,12 @@ class Bridge:
         if request.remote != "172.30.32.2":
             raise web.HTTPForbidden()
         headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-        if request.method == "GET" and request.path == "/":
-            return web.Response(text=Path(__file__).with_name("index.html").read_text(),
-                                content_type="text/html", headers=headers)
+        assets = {"/": ("index.html", "text/html"), "/ui.css": ("ui.css", "text/css"),
+                  "/ui.js": ("ui.js", "text/javascript")}
+        if request.method == "GET" and request.path in assets:
+            name, mime = assets[request.path]
+            return web.Response(text=Path(__file__).with_name(name).read_text(),
+                                content_type=mime, headers=headers)
         if request.method == "GET" and request.path == "/esphome-build-repo.zip":
             try:
                 contents = await asyncio.to_thread(repo_template.download)
@@ -185,6 +198,12 @@ class Bridge:
                 raise web.HTTPServiceUnavailable(text="Vorlage fehlt. Add-on vollständig neu bauen.")
             headers["Content-Disposition"] = 'attachment; filename="esphome-build-repo.zip"'
             return web.Response(body=contents, content_type="application/zip", headers=headers)
+        if request.method == "GET" and request.path == "/history":
+            return web.json_response({"items": self.history.completed(), "revision": self.history.revision},
+                                     headers=headers)
+        if request.method == "GET" and request.path == "/cache":
+            refresh = getattr(request, "query", {}).get("refresh") == "1"
+            return web.json_response(await self.overview.read(refresh), headers=headers)
         if not self.settings.direct_build_enabled and request.path in ("/devices", "/build"):
             raise web.HTTPForbidden()
         if request.method == "GET" and request.path == "/devices":
@@ -218,6 +237,7 @@ class Bridge:
                     self.receiver_task.cancel()
                     await asyncio.gather(self.receiver_task, return_exceptions=True)
                 IDENTITY.unlink(missing_ok=True)
+                self.overview.reset()
                 IDENTITY.with_name("build-cache.key").unlink(missing_ok=True)
                 IDENTITY.with_name("cache-generations.json").unlink(missing_ok=True)
                 self.receiver_task = asyncio.create_task(self.receiver())
