@@ -8,6 +8,7 @@ ASSETS = "repo-assets.zip"
 # These sources sit outside the Home Assistant Docker build context. Refresh
 # the seed with "python3 bridge/repo_template.py" when publishing a release.
 PROJECT = (
+    ".github/dependabot.yml",
     ".github/workflows/esphome-remote.yml",
     ".github/workflows/tests.yml",
     ".github/workflows/update-esphome.yml",

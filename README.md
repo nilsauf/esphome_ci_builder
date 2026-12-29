@@ -27,6 +27,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 | `.github/workflows/esphome-remote.yml` | Remote builds and the manual self-test |
 | `.github/workflows/tests.yml` | Automated Python and JavaScript tests on every branch push |
 | `.github/workflows/update-esphome.yml` and `.github/scripts/update_esphome.py` | Daily checks and pull requests for stable ESPHome releases |
+| `.github/dependabot.yml` | Weekly checks for GitHub Actions updates, grouped into one pull request |
 | `.github/actions/remote/` | Local action with `action.yml`, `main.cjs`, and `cache.cjs` |
 | `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
 | `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
@@ -98,6 +99,10 @@ Device Builder, the add-on, and the remote build must use the same ESPHome versi
 4. After merging, copy the updated `bridge/` files to Home Assistant, rebuild the add-on, and update Device Builder to match. Repeat the workflow self-test and manual download checks above.
 
 To manage updates yourself, disable **Update ESPHome** in Actions. From the repository root, run `python3 -B .github/scripts/update_esphome.py YYYY.M.P` with the desired stable version, then run `python3 -B bridge/repo_template.py` and review the changes.
+
+## Update GitHub Actions
+
+Dependabot updates the workflow files, which are also bundled in the downloadable template. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
 
 ## Dashboard
 

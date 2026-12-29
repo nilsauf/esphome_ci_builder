@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Update ESPHome manages the Docker image and matching bridge version together.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
