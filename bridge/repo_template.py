@@ -16,12 +16,12 @@ PROJECT = (
     "examples/probe.yaml",
     "tests/cache_action.cjs", "tests/cache_keys.json", "tests/ui.cjs", "tests/test_adapter.py",
     "tests/test_automation.py", "tests/test_bridge.py", "tests/test_cache.py",
-    "tests/test_session.py", "tests/test_yaml_cache.py", "tests/test_template.py",
+    "tests/test_settings.py", "tests/test_session.py", "tests/test_yaml_cache.py", "tests/test_template.py",
 )
 # These files come directly from the installed add-on image. Avoid directory
 # scans and never read /data, /config, the environment or request parameters.
 ADDON = (
-    "github_api.py", "exchange.py", "command.py", "remote.py", "session.py",
+    "settings.py", "github_api.py", "exchange.py", "command.py", "remote.py", "session.py",
     "app.py", "common.py", "cache_keys.py", "compiler.py", "dashboard.py",
     "receiver.py", "smoke.py", "transfer.py", "index.html", "repo_template.py",
     "config.yaml", "DOCS.md", "Dockerfile", "translations/de.yaml",

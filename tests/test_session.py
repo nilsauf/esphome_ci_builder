@@ -35,13 +35,22 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         stack.enter_context(patch.object(app, "IDENTITY", self.identity))
         stack.enter_context(patch.object(t, "SOCK", str(root / "test.sock")))
         stack.enter_context(patch.object(x, "POLL", .025))
-        stack.enter_context(patch.object(x, "LOG_INTERVAL", .06))
+        self.intervals, self.container_args = [], []
+        pump = runner.Logs.pump
+
+        async def quick_pump(logs):
+            self.intervals.append(logs.interval)
+            logs.interval = .06
+            await pump(logs)
+
+        stack.enter_context(patch.object(runner.Logs, "pump", quick_pump))
         stack.enter_context(patch.dict(os.environ, {"GITHUB_RUN_ID":"42", "CACHE_SCOPE":"a"*64,
                                                   "RUNNER_TEMP":str(root), "GITHUB_RUN_ATTEMPT":"1"}))
         wrapper = type("Local", (), dict(vars(t)))
         wrapper.ROOT = self.builds
         stack.enter_context(patch.object(compiler, "t", wrapper))
         self.bridge = app.Bridge({"repository":"test/esp", "github_token":"local-pat"})
+        self.bridge.remote.poll_interval = .025
         self.saved, self.releases, self.files, self.workers = {}, {}, {}, {}
         self.calls, self.warm, self.transfers, self.cancelled, self.inputs = [], [], [], [], []
         self.proceed, self.busy, self.sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -78,10 +87,14 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             return await request(client, method, dest.with_query(parts.query), **kwargs)
 
         stack.enter_context(patch.object(ClientSession, "_request", route))
+
+        async def submit(reader, writer):
+            await self.bridge.builds.submit(reader, writer)
+
         try:
-            sock = await asyncio.start_unix_server(self.bridge.builds.submit, t.SOCK)
+            sock = await asyncio.start_unix_server(submit, t.SOCK)
         except PermissionError:
-            sock = await asyncio.start_server(self.bridge.builds.submit, "127.0.0.1", 0)
+            sock = await asyncio.start_server(submit, "127.0.0.1", 0)
 
             async def local(path, **kw):
                 self.assertEqual(path, t.SOCK)
@@ -184,6 +197,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((incoming/"abcd/other-device.yaml").exists())
         self.assertFalse(any(build.directory.rglob("identity.json")))
         self.calls.append(path)
+        self.container_args.append(build.mounts())
         tool = build.cache_dir / "idf/sdk"
         self.warm.append(tool.exists())
         if tool.exists():
@@ -423,6 +437,32 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         writer.close.assert_called_once()
         self.assertFalse(self.inputs)
 
+    async def test_custom_build_options_reach_runner_and_queue(self):
+        self.bridge = app.Bridge({"repository":"test/esp", "github_token":"local-pat",
+                                  "runner_start_timeout_minutes":3, "build_timeout_minutes":50,
+                                  "cache_mode":"tools", "ccache_size_mb":128,
+                                  "log_interval_seconds":16, "poll_interval_seconds":4,
+                                  "direct_build_enabled":False, "compile_process_limit":1})
+        self.assertEqual(self.bridge.remote.poll_interval, 4)
+        self.assertEqual(self.bridge.remote.start_timeout, 180)
+        self.bridge.remote.poll_interval = .025
+        self.proceed.clear()
+        job = asyncio.create_task(self.request())
+        await asyncio.wait_for(self.busy.wait(), 5)
+        status = self.bridge.status()
+        self.assertTrue(3290 <= status["countdown"] <= 3300)
+        self.proceed.set()
+        self.assertEqual(await job, 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertEqual(self.inputs[0]["job_timeout_minutes"], 70)
+        self.assertNotIn("options", self.inputs[0])
+        self.assertEqual(self.intervals, [16])
+        self.assertIn("CCACHE_MAXSIZE=128M", self.container_args[0])
+        self.assertIn("ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=1", self.container_args[0])
+        self.assertEqual([mode for mode, _ in self.transfers], ["restore","save"])
+        self.assertTrue(all(name.endswith("tools-") for _, name in self.transfers))
+        self.assertFalse(self.releases)
+
     async def test_no_cache(self):
         self.bridge.remote.cache_enabled = False
         self.assertEqual(await self.request(), 0)
@@ -444,8 +484,10 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_cancels_and_cleans_up(self):
         self.no_runner = True
-        with patch.object(remote, "START_TIMEOUT", .09):
-            self.assertEqual(await self.request(), 1)
+        logs = []
+        with patch.object(self.bridge.remote, "start_timeout", .09):
+            self.assertEqual(await self.request(logs=logs), 1)
+        self.assertIn("runner_start_timeout_minutes", str(logs))
         self.assertFalse(self.releases)
         self.assertEqual(self.cancelled, [41])
 

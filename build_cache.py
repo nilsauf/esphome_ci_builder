@@ -14,6 +14,7 @@ from pathlib import Path
 
 from bridge import cache_keys as keys
 from bridge.common import run_blocking
+from bridge.settings import BuildOptions
 
 TOOLS = ("idf", "arduino8266", "sdk-nrf", "host", "pio-packages", "pio-platforms")
 OBJECTS = ("ccache", "platformio-ccache", "idf/ccache", "arduino8266/ccache",
@@ -29,13 +30,15 @@ ENV = {
     "ESPHOME_PLATFORMIO_CCACHE_DIR": "/cache/platformio-ccache",
     "ESPHOME_CCACHE_ENABLE": "1",
     "CCACHE_DIR": "/cache/ccache",
-    "CCACHE_MAXSIZE": "512M",
 }
 
 
-def mount(root):
+def mount(root, options):
     args = ["--mount", f"type=bind,src={root},dst=/cache"]
-    for name, value in ENV.items():
+    env = dict(ENV, CCACHE_MAXSIZE=f"{options.ccache_size_mb}M")
+    if options.compile_process_limit:
+        env["ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT"] = str(options.compile_process_limit)
+    for name, value in env.items():
         args.extend(("-e", f"{name}={value}"))
     return args
 
@@ -119,7 +122,8 @@ def unseal(src, root, key, context):
 
 
 class Cache:
-    def __init__(self, root, archives, key, scope):
+    def __init__(self, root, archives, key, scope, groups=tuple(GROUPS)):
+        self.groups = groups
         self.root = root.resolve()
         self.archives = archives
         self.key = key
@@ -132,7 +136,7 @@ class Cache:
     def load(self):
         self.root.mkdir(mode=0o700)
         hits = []
-        for kind in GROUPS:
+        for kind in self.groups:
             source = self.archives / (kind + ".enc")
             if source.exists():
                 try:
@@ -145,7 +149,7 @@ class Cache:
                     hits.clear()
                     print("Cache nicht lesbar. Starte mit leerem Cache.", flush=True)
                     break
-        for kind in GROUPS:
+        for kind in self.groups:
             self.before[kind] = fingerprint(self.root, kind)
         print("Wiederhergestellt: " + (", ".join(hits) or "kein Cache"), flush=True)
         return hits
@@ -153,7 +157,7 @@ class Cache:
     def save(self):
         self.archives.mkdir(mode=0o700, exist_ok=True)
         updated = []
-        for kind in GROUPS:
+        for kind in self.groups:
             try:
                 now = fingerprint(self.root, kind)
                 if now and now != self.before.get(kind):
@@ -184,11 +188,12 @@ class Build:
     directory: Path
     cache_dir: Path
     hits: list[str] | None
+    options: BuildOptions = BuildOptions()
     _committed: bool = field(default=False, init=False)
 
     def mounts(self):
         return ["--mount", f"type=bind,src={self.directory},dst=/config",
-                *mount(self.cache_dir)]
+                *mount(self.cache_dir, self.options)]
 
     def commit(self):
         """Only effective if the entire context also exits normally."""
@@ -198,7 +203,9 @@ class Build:
 class Workspace:
     """Exclusive writable cache. Only successful builds survive the context."""
 
-    def __init__(self, base, enabled):
+    def __init__(self, base, enabled, options=BuildOptions()):
+        self._options = options
+        self.groups = tuple(GROUPS) if options.cache_mode == "all" else (options.cache_mode,)
         self._base = base
         self._root = base / "cache"
         self._archives = Path(os.environ["RUNNER_TEMP"]) / "esp-encrypted"
@@ -215,7 +222,7 @@ class Workspace:
             try:
                 hits = await run_blocking(self._select, identity)
                 with tempfile.TemporaryDirectory(dir=self._base) as tmp:
-                    build = Build(Path(tmp), self._root, hits)
+                    build = Build(Path(tmp), self._root, hits, self._options)
                     yield build
                 success = build._committed
             finally:
@@ -261,12 +268,12 @@ class Workspace:
             self._root.mkdir(mode=0o700)
             return None
         if self._active == identity:
-            return [kind for kind in GROUPS if any(members(self._root, kind))]
+            return [kind for kind in self.groups if any(members(self._root, kind))]
         self._close(True)
         self._active = identity
         self._archives.mkdir(mode=0o700)
-        for kind in GROUPS:
+        for kind in self.groups:
             self._transfer("restore", kind)
         self._archive = Cache(self._root, self._archives, identity.key,
-                              identity.namespace + "/" + self._scope)
+                              identity.namespace + "/" + self._scope, self.groups)
         return self._archive.load()

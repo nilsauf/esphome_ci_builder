@@ -14,8 +14,7 @@ import build_cache
 from bridge import cache_keys as keys, exchange as x, transfer as t
 from bridge.common import Problem, run_blocking
 from bridge.github_api import Draft, GitHub, positive
-
-LIMIT = 25 * 60
+from bridge.settings import BuildOptions
 
 
 class StartupError(Exception):
@@ -39,7 +38,8 @@ def compile_args(name, build, path, subdir=None):
 
 class Logs:
     """Bounded compiler output. Only encrypted batches leave the runner."""
-    def __init__(self, link, hits):
+    def __init__(self, link, hits, interval):
+        self.interval = interval
         self.link = link
         self.hits = hits
         self.buffer = bytearray()
@@ -68,7 +68,7 @@ class Logs:
     async def pump(self):
         while not self.done.is_set():
             try:
-                await asyncio.wait_for(self.done.wait(), x.LOG_INTERVAL)
+                await asyncio.wait_for(self.done.wait(), self.interval)
             except TimeoutError:
                 pass
             await self.flush()
@@ -114,7 +114,7 @@ async def compile_job(link, cache, meta, blob):
         await run_blocking(t.extract, blob, builds / source)
         if not (builds / config).is_file():
             raise Problem("Keine Konfiguration.")
-        logs = Logs(link, build.hits)
+        logs = Logs(link, build.hits, build.options.log_interval_seconds)
         rc = await logs.compile(build, str(config), str(data))
         result = b"" if rc else await run_blocking(t.pack, builds / data, outputs=True)
         header = {"rc": rc, "logs": logs.count, "truncated": logs.truncated}
@@ -136,11 +136,12 @@ async def run_build(api, release_id, name, bridge_public, run, image, enabled):
             await asyncio.sleep(x.POLL)
         meta, blob = x.decode(await link.read(files, x.PROJECT))
 
+    options = BuildOptions.from_payload(meta.get("options"))
     with tempfile.TemporaryDirectory() as tmp:
-        cache = build_cache.Workspace(Path(tmp), enabled)
+        cache = build_cache.Workspace(Path(tmp), enabled, options)
         success = False
         try:
-            async with asyncio.timeout(LIMIT):
+            async with asyncio.timeout(options.build_timeout_minutes * 60):
                 rc = await compile_job(link, cache, meta, blob)
                 success = rc == 0
                 return rc

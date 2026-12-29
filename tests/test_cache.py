@@ -43,6 +43,19 @@ class CacheTests(unittest.TestCase):
         (again.root / "idf/ccache/a/b/object2").write_bytes(b"other")
         self.assertEqual(again.save(), ["objects"])
 
+    def test_selected_group_alone_is_restored_and_saved(self):
+        for kind, selected, skipped in (("tools", "idf/frameworks/sdk", "idf/ccache/a/b/object"),
+                                        ("objects", "idf/ccache/a/b/object", "idf/frameworks/sdk")):
+            with self.subTest(kind=kind):
+                cache = Cache(self.base / kind, self.archives, self.key, "linux-test", (kind,))
+                self.assertEqual(cache.load(), [kind])
+                self.assertTrue((cache.root / selected).is_file())
+                self.assertFalse((cache.root / skipped).exists())
+                for rel in (selected, skipped):
+                    (cache.root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (cache.root / rel).write_bytes(b"changed")
+                self.assertEqual(cache.save(), [kind])
+
     def test_separate(self):
         (self.archives/"objects.enc").unlink()
         again = self.create("second")

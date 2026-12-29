@@ -1,16 +1,46 @@
 configuration:
   repository:
-    name: GitHub repository URL
-    description: "Use the guide and ZIP template in the web UI, then enter your private repository URL."
+    name: GitHub repository
+    description: "Private build repository URL or owner/repo. The web UI provides a setup guide and ZIP template."
   github_token:
     name: GitHub API token
     description: "Fine-grained token with Actions and Contents read and write permissions for this repository only."
-  cache_enabled:
-    name: Use encrypted build cache
-    description: "Keep toolchains and compiler objects separate by YAML. Clean removes both groups for that YAML."
-  esphome_slug:
-    name: ESPHome app slug
-    description: "Default for the stable Device Builder is 5c53de3b_esphome."
+  workflow_file:
+    name: Workflow file
+    description: "Filename under .github/workflows/ on the default branch. Omit the path. The template uses esphome-remote.yml."
   listen_lan:
     name: Offer the build server on the network
-    description: "Listen on TCP 16055 on all Home Assistant IPv4 interfaces. Turn off to listen only on 127.0.0.1."
+    description: "Listen on all Home Assistant IPv4 interfaces. Turn off to listen only on 127.0.0.1."
+  build_port:
+    name: Build server TCP port
+    description: "1024 to 65535, default 16055. Port 18099 is reserved. Update the pairing in ESPHome if you change the port."
+  direct_build_enabled:
+    name: Device list and direct builds in this app
+    description: "Compile without flashing through the local Device Builder paired with 127.0.0.1. Install in ESPHome also works when this option is off."
+  esphome_slug:
+    name: ESPHome app slug
+    description: "Used for the device list and direct builds. The stable Device Builder uses 5c53de3b_esphome."
+  runner_start_timeout_minutes:
+    name: Runner startup timeout in minutes
+    description: "1 to 30, default 10. Includes the GitHub queue and preparation up to key exchange."
+  build_timeout_minutes:
+    name: Build timeout in minutes
+    description: "5 to 60, default 25. Covers cache restore, compilation and result upload. The bridge waits 5 extra minutes. The job limit includes 20 extra minutes."
+  compile_process_limit:
+    name: Parallel compiler processes
+    description: "Use 0 for automatic selection by ESPHome. Set 1 to 16 to limit the default per build. Device YAML takes precedence."
+  cache_enabled:
+    name: Use encrypted build cache
+    description: "Restore and save the selected groups on GitHub per YAML. Clean still removes both groups for that YAML."
+  cache_mode:
+    name: GitHub cache groups
+    description: "Choose all for both groups, tools for toolchains or objects for compiler objects. Applies when caching is enabled."
+  ccache_size_mb:
+    name: Limit per ccache directory in MB
+    description: "64 to 2048, default 512. Limits compiler objects per directory. Toolchains and total GitHub storage are separate."
+  log_interval_seconds:
+    name: Log upload interval in seconds
+    description: "10 to 60, default 12. The runner uploads new compiler output in batches and sends any remaining lines at the end."
+  poll_interval_seconds:
+    name: GitHub polling interval in seconds
+    description: "3 to 30, default 5. Shorter intervals deliver logs and results sooner and consume more API requests."

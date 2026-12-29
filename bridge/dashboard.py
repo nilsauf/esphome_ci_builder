@@ -7,9 +7,9 @@ from contextlib import asynccontextmanager
 from aiohttp import ClientSession, ClientTimeout
 
 if __package__:
-    from .common import Problem
+    from .common import LOCAL, Problem
 else:
-    from common import Problem
+    from common import LOCAL, Problem
 
 
 def configurations(state):
@@ -22,7 +22,7 @@ def configurations(state):
     return sorted(names)
 
 
-def target(state, port=16055):
+def target(state, port=LOCAL):
     rows = [p for p in state.get("pairings", []) if p.get("enabled", True)
             and str(p.get("status", "approved")).lower() == "approved"]
     if len(rows) != 1:
@@ -30,7 +30,7 @@ def target(state, port=16055):
     peer = rows[0]
     if (peer.get("receiver_hostname", peer.get("hostname")) != "127.0.0.1"
             or peer.get("receiver_port", peer.get("port")) != port):
-        raise Problem("Die aktive Kopplung muss auf 127.0.0.1 und den Port der Brücke zeigen.")
+        raise Problem(f"Die aktive Kopplung muss auf 127.0.0.1 und Port {port} zeigen.")
     if (state.get("remote_builds_enabled") is not True
             or state.get("version_match_policy") != "exact_required"
             or state.get("include_local_in_pool", False)):
@@ -52,8 +52,9 @@ FINAL = {"completed", "failed", "cancelled", "canceled", "success", "succeeded"}
 
 
 class Dashboard:
-    def __init__(self, slug):
+    def __init__(self, slug, build_port=LOCAL):
         self.slug = slug
+        self.build_port = build_port
         self.port = None
 
     async def resolve(self, client):
@@ -106,7 +107,7 @@ class Dashboard:
 
     async def check(self, name):
         async with self._snapshot() as (_, state):
-            target(state)
+            target(state, self.build_port)
             if name not in configurations(state):
                 raise Problem("Bitte eine gültige YAML-Datei aus der Geräteliste auswählen.")
 
@@ -116,7 +117,7 @@ class Dashboard:
             return await self._submit(ws, state, name)
 
     async def _submit(self, ws, state, name):
-        peer = target(state)
+        peer = target(state, self.build_port)
         if name not in configurations(state):
             raise Problem("Gerät nicht mehr verfügbar.")
         if not queue(state, peer) and not peer.get("connected"):

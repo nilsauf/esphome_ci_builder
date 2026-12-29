@@ -2,7 +2,7 @@ FROM ghcr.io/esphome/esphome:2026.12.2
 USER root
 HEALTHCHECK NONE
 WORKDIR /app
-COPY github_api.py exchange.py command.py remote.py session.py app.py cache_keys.py common.py dashboard.py receiver.py compiler.py transfer.py smoke.py index.html ./
+COPY settings.py github_api.py exchange.py command.py remote.py session.py app.py cache_keys.py common.py dashboard.py receiver.py compiler.py transfer.py smoke.py index.html ./
 COPY repo_template.py repo-assets.zip config.yaml DOCS.md Dockerfile ./
 COPY translations/de.yaml translations/en.yaml ./translations/
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

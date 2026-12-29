@@ -6,13 +6,11 @@ import time
 if __package__:
     from . import common as c, transfer as t, cache_keys as keys
     from .common import Problem
-    from .remote import BUILD_TIMEOUT
 else:
     import common as c
     import transfer as t
     import cache_keys as keys
     from common import Problem
-    from remote import BUILD_TIMEOUT
 
 
 class BuildSession:
@@ -135,7 +133,7 @@ class BuildSession:
             if "run" in state:
                 self._run_id = state["run"]
             if state.get("ready"):
-                self._end = time.monotonic() + BUILD_TIMEOUT
+                self._end = time.monotonic() + self._remote.build.transfer_seconds
             if "hits" in state:
                 hits = state["hits"]
                 self._cache = ("Aus" if hits is None else

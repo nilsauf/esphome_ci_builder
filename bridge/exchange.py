@@ -14,9 +14,8 @@ else:
     import transfer
     from common import Problem
 
-PROTOCOL = 5
+PROTOCOL = 6
 POLL = 5
-LOG_INTERVAL = 12
 LOG_LIMIT = 1024 * 1024
 FILE_LIMIT = transfer.LIMIT + 16384
 PROJECT = "project.enc"

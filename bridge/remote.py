@@ -8,18 +8,15 @@ from urllib.parse import urlencode
 if __package__:
     from . import cache_keys as keys, exchange as x
     from .common import Problem
-    from .github_api import Draft, GitHub, positive
+    from .github_api import APIError, Draft, GitHub, positive
 else:
     import cache_keys as keys
     import exchange as x
     from common import Problem
-    from github_api import Draft, GitHub, positive
+    from github_api import APIError, Draft, GitHub, positive
 
 IMAGE = "ghcr.io/esphome/esphome:2026.12.2"
-WORKFLOW = "workflows/esphome-remote.yml"
 STATUS_INTERVAL = 20
-START_TIMEOUT = 600
-BUILD_TIMEOUT = 1800
 
 
 async def recorded(operation):
@@ -33,10 +30,14 @@ async def recorded(operation):
 
 
 class Remote:
-    def __init__(self, options, data=Path("/data")):
-        self.api = GitHub(options.get("repository") or "", options.get("github_token") or "")
+    def __init__(self, settings, data=Path("/data")):
+        self.api = GitHub(settings.repository, settings.github_token)
         self.repo = self.api.repo
-        self.cache_enabled = options.get("cache_enabled", True)
+        self.workflow = "workflows/" + settings.workflow_file
+        self.cache_enabled = settings.cache_enabled
+        self.build = settings.build
+        self.start_timeout = settings.runner_start_timeout_minutes * 60
+        self.poll_interval = settings.poll_interval_seconds
         self._data = data
         self.warning = ""
 
@@ -53,7 +54,7 @@ class Remote:
 
     async def check(self):
         await self.branch()
-        workflow = await self.github("GET", WORKFLOW)
+        workflow = await self.github("GET", self.workflow)
         if workflow.get("state") != "active":
             return "Workflow deaktiviert"
         await self.api.api("GET", "releases?per_page=1")
@@ -61,9 +62,16 @@ class Remote:
 
     async def dispatch(self, branch, draft, public):
         inputs = {"release_id": str(draft.number), "channel": draft.name,
-                  "bridge_public": public, "use_cache": self.cache_enabled}
-        response = await self.github("POST", WORKFLOW + "/dispatches",
-                                     {"ref": branch, "inputs": inputs})
+                  "bridge_public": public, "use_cache": self.cache_enabled,
+                  "job_timeout_minutes": self.build.job_minutes}
+        try:
+            response = await self.github("POST", self.workflow + "/dispatches",
+                                         {"ref": branch, "inputs": inputs})
+        except APIError as exc:
+            if exc.status == 422:
+                raise Problem("GitHub HTTP 422. Workflow-Datei und Version prüfen. "
+                              "Add-on und Build-Repo gemeinsam aktualisieren.") from exc
+            raise
         return positive(response.get("workflow_run_id"))
 
     async def purge(self, prefix):
@@ -118,7 +126,7 @@ class Remote:
         await self.cleanup()
         pair = x.KeyPair()
         draft = run = None
-        received = False
+        received = connected = False
 
         async def create():
             nonlocal draft
@@ -133,17 +141,22 @@ class Remote:
             await recorded(create())
             await recorded(start())
             await progress("Warte auf GitHub Actions …", run=run)
-            async with asyncio.timeout(START_TIMEOUT):
+            async with asyncio.timeout(self.start_timeout):
                 link = await self._connect(draft, run, pair)
+                connected = True
             await progress("Übertrage verschlüsseltes Projekt …", ready=True)
-            async with asyncio.timeout(BUILD_TIMEOUT):
-                await link.put(x.PROJECT, x.encode(meta, blob))
+            async with asyncio.timeout(self.build.transfer_seconds):
+                await link.put(x.PROJECT, x.encode(dict(meta, options=self.build.payload()), blob))
                 await progress("Runner bereitet den Build vor …")
                 result = await self._receive(link, run, progress, log)
                 received = True
                 return result
         except TimeoutError as exc:
-            raise Problem("Zeitlimit für GitHub-Build erreicht.") from exc
+            if run and not connected:
+                raise Problem("Wartezeit auf den Runner abgelaufen. GitHub-Warteschlange und "
+                              "runner_start_timeout_minutes prüfen.") from exc
+            raise Problem("Zeitlimit für Build und Übertragung erreicht. "
+                          "GitHub-Lauf und build_timeout_minutes prüfen.") from exc
         finally:
             if run and not received:
                 try:
@@ -168,7 +181,7 @@ class Remote:
                     raise Problem("Erneut gestarteter Workflow. Build in ESPHome neu anfordern.")
                 finished = status.get("status") == "completed"
                 next_check = now + STATUS_INTERVAL
-            await asyncio.sleep(x.POLL)
+            await asyncio.sleep(self.poll_interval)
 
     async def _connect(self, draft, run, pair):
         name = f"hello-{run}.json"

@@ -24,9 +24,11 @@ async def compile_remote(config, log=print):
     reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
     try:
         log("GitHub Actions · Fordere Build an …")
+        # The local session enforces start and transfer limits after dequeue.
+        # A queued job may outlive several builds. The socket closes on exit.
         await c.send(writer, {"command": "compile", "path": str(path)})
         while True:
-            msg = await c.receive(reader, 1900)
+            msg = await c.receive(reader, None)
             if msg.get("event") == "log":
                 log(str(msg["line"]))
             elif msg.get("event") == "send":
@@ -37,7 +39,7 @@ async def compile_remote(config, log=print):
             else:
                 return 1
         while True:
-            msg = await c.receive(reader, 1900)
+            msg = await c.receive(reader, None)
             if msg.get("event") == "log":
                 log(str(msg["line"]))
                 continue
@@ -66,7 +68,7 @@ async def clean_remote(config, log=print):
     try:
         await c.send(writer, request)
         while True:
-            msg = await c.receive(reader, 1900)
+            msg = await c.receive(reader, None)
             if msg.get("event") == "log":
                 log(str(msg["line"]))
             else:

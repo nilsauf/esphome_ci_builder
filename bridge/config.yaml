@@ -1,6 +1,6 @@
 name: ESPHome GitHub Bridge
 slug: esphome_gha_bridge
-version: "0.6.0"
+version: "0.7.0"
 description: "ESPHome über GitHub Actions mit verschlüsseltem Build-Cache kompilieren."
 arch:
   - aarch64
@@ -17,12 +17,32 @@ panel_icon: mdi:chip
 options:
   repository: ""
   github_token: ""
-  cache_enabled: true
+  workflow_file: "esphome-remote.yml"
   listen_lan: true
+  build_port: 16055
+  direct_build_enabled: true
   esphome_slug: "5c53de3b_esphome"
+  runner_start_timeout_minutes: 10
+  build_timeout_minutes: 25
+  compile_process_limit: 0
+  cache_enabled: true
+  cache_mode: "all"
+  ccache_size_mb: 512
+  log_interval_seconds: 12
+  poll_interval_seconds: 5
 schema:
   repository: "str?"
   github_token: "password?"
-  cache_enabled: bool
+  workflow_file: 'match(^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}[.]ya?ml$)'
   listen_lan: bool
-  esphome_slug: str
+  build_port: "int(1024,65535)"
+  direct_build_enabled: bool
+  esphome_slug: 'match(^[a-z0-9_]+$)'
+  runner_start_timeout_minutes: "int(1,30)"
+  build_timeout_minutes: "int(5,60)"
+  compile_process_limit: "int(0,16)"
+  cache_enabled: bool
+  cache_mode: "list(all|tools|objects)"
+  ccache_size_mb: "int(64,2048)"
+  log_interval_seconds: "int(10,60)"
+  poll_interval_seconds: "int(3,30)"

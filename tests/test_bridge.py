@@ -79,6 +79,8 @@ class State(unittest.TestCase):
         args = runner.compile_args("example", build, "peer/dev/dev.yaml")
         self.assertIn("type=bind,src=/tmp/toolchain,dst=/cache", args)
         self.assertNotIn("-p", args)
+        self.assertIn("CCACHE_MAXSIZE=512M", args)
+        self.assertNotIn("ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT", " ".join(args))
         self.assertEqual(args[-2],"compile")
         self.assertTrue(args[-1].endswith("/.remote_builds/peer/dev/dev.yaml"))
         self.assertIn("ESPHOME_DATA_DIR=/config/esp-bridge/.esphome/.remote_builds/peer/.esphome", args)
@@ -97,7 +99,7 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await b.remote.dispatch("main", draft, public), RID)
         b.remote.github.assert_awaited_once_with("POST", "workflows/esphome-remote.yml/dispatches",
             {"ref":"main", "inputs":{"channel":name, "release_id":"123",
-                                      "bridge_public":public, "use_cache":True}})
+                                      "bridge_public":public, "use_cache":True, "job_timeout_minutes":45}})
         b.remote.github.return_value = {}
         with self.assertRaises(c.Problem):
             await b.remote.dispatch("main", draft, public)
@@ -164,12 +166,12 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                     self.closed.set()
             proc = Process()
             spawn = AsyncMock(return_value=proc)
-            b = app.Bridge({"github_token":"never-forward", "listen_lan":True})
-            b.remote.github = AsyncMock()
             async with await asyncio.start_server(lambda r,w:w.close(),"127.0.0.1",0) as listener:
                 port = listener.sockets[0].getsockname()[1]
+                b = app.Bridge({"github_token":"never-forward", "listen_lan":True, "build_port":port})
+                b.remote.github = AsyncMock()
                 with patch.object(app,"RECEIVER",receiver), patch.object(app,"IDENTITY",store), \
-                     patch.object(c,"LOCAL",port),patch("os.chown"),patch("os.killpg"), \
+                     patch("os.chown"),patch("os.killpg"), \
                      patch("socket.socket.bind"),patch("asyncio.create_subprocess_exec",spawn), \
                      patch.dict(os.environ, {"SUPERVISOR_TOKEN":"never-forward"}):
                     task = asyncio.create_task(b.receiver())
@@ -182,6 +184,9 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                             self.assertIn("ABCD-TEST-KEY2-DEFG", b.status()["banner"])
                             self.assertIn("--remote-build-only", spawn.await_args.args)
                             self.assertIn("0.0.0.0",spawn.await_args.args)
+                            args = spawn.await_args.args
+                            self.assertEqual(args[args.index("--remote-build-port")+1],str(port))
+                            self.assertEqual(b.status()["settings"]["build_port"],port)
                             self.assertNotIn("never-forward",str(spawn.await_args))
                             self.assertNotEqual(spawn.await_args.kwargs["user"],0)
                             c.restore(fixture(),receiver)

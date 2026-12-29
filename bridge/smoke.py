@@ -46,7 +46,7 @@ async def test_image():
                 await asyncio.sleep(.2)
             assert (app.RECEIVER / c.NAMES[0]).stat().st_size == 32
             assert b"dashboard_id" in (app.RECEIVER / c.NAMES[1]).read_bytes()
-            r,w = await asyncio.open_connection("127.0.0.1", c.LOCAL)
+            r,w = await asyncio.open_connection("127.0.0.1", b.settings.build_port)
             w.write(b"GET /remote-build/peer-link HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             await w.drain()
             assert (await r.readline()).startswith(b"HTTP/")

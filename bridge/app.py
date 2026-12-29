@@ -18,6 +18,7 @@ if __package__:
     from .dashboard import Dashboard
     from .remote import Remote
     from .session import BuildSession
+    from .settings import Settings, INGRESS_PORT
 else:
     import common as c
     import transfer as t
@@ -27,6 +28,7 @@ else:
     from dashboard import Dashboard
     from remote import Remote
     from session import BuildSession
+    from settings import Settings, INGRESS_PORT
 
 RECEIVER = Path("/config/esp-bridge")
 UID = 17055
@@ -60,12 +62,13 @@ def cache_secret():
 
 class Bridge:
     def __init__(self, options):
-        self.remote = Remote(options, DATA)
-        self.dashboard = Dashboard(options.get("esphome_slug", "5c53de3b_esphome"))
+        self.settings = settings = Settings.parse(options)
+        self.remote = Remote(settings, DATA)
+        self.dashboard = Dashboard(settings.esphome_slug, settings.build_port)
         self.builds = BuildSession(self.remote, self.dashboard, self.registry)
         self.csrf = secrets.token_urlsafe(24)
         self.banner = self.notice = ""
-        self.listen_lan = options.get("listen_lan", True)
+        self.listen_lan = settings.listen_lan
         self.receiver_state = "Empfänger startet …"
         self.receiver_task = None
 
@@ -75,7 +78,7 @@ class Bridge:
             self.notice = ""
         elif self.notice:
             state["message"] = self.notice
-        return dict(state, paired=IDENTITY.exists(), receiver=self.receiver_state,
+        return dict(state, settings=self.settings.public(), paired=IDENTITY.exists(), receiver=self.receiver_state,
                     lan=self.listen_lan, repo=self.remote.repo, banner=self.banner, csrf=self.csrf)
 
     def registry(self):
@@ -114,7 +117,7 @@ class Bridge:
         # Fail visibly instead of displaying the wrong endpoint in ingress.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as check:
             check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            check.bind((address, c.LOCAL))
+            check.bind((address, self.settings.build_port))
         env = {key: os.environ[key] for key in ("PATH", "VIRTUAL_ENV", "LANG", "TZ")
                if key in os.environ}
         env.update(HOME=str(RECEIVER), ESPHOME_DATA_DIR=str(RECEIVER / ".esphome"),
@@ -122,7 +125,7 @@ class Bridge:
         proc = await asyncio.create_subprocess_exec(
             sys.executable, str(Path(__file__).with_name("receiver.py").resolve()),
             "--remote-build-only", "--remote-build-host",
-            address, "--remote-build-port", str(c.LOCAL), str(RECEIVER),
+            address, "--remote-build-port", str(self.settings.build_port), str(RECEIVER),
             cwd=RECEIVER, env=env, user=UID, group=UID, extra_groups=[],
             start_new_session=True, stdout=PIPE, stderr=asyncio.subprocess.STDOUT)
 
@@ -149,7 +152,7 @@ class Bridge:
                         self.banner = ""
                 try:
                     _, writer = await asyncio.wait_for(
-                        asyncio.open_connection("127.0.0.1", c.LOCAL), 1)
+                        asyncio.open_connection("127.0.0.1", self.settings.build_port), 1)
                 except (OSError, TimeoutError):
                     self.receiver_state = "Warte auf ESPHome-Port …"
                 else:
@@ -182,6 +185,8 @@ class Bridge:
                 raise web.HTTPServiceUnavailable(text="Vorlage fehlt. Add-on vollständig neu bauen.")
             headers["Content-Disposition"] = 'attachment; filename="esphome-build-repo.zip"'
             return web.Response(body=contents, content_type="application/zip", headers=headers)
+        if not self.settings.direct_build_enabled and request.path in ("/devices", "/build"):
+            raise web.HTTPForbidden()
         if request.method == "GET" and request.path == "/devices":
             try:
                 return web.json_response({"devices": await self.dashboard.devices()}, headers=headers)
@@ -242,8 +247,11 @@ class Bridge:
 if __name__ == "__main__":
     os.umask(0o077)
     os.chmod(DATA, 0o700)
-    bridge = Bridge(json.loads((DATA / "options.json").read_text()))
+    try:
+        bridge = Bridge(json.loads((DATA / "options.json").read_text()))
+    except Problem as exc:
+        raise SystemExit(f"Ungültige Add-on-Konfiguration. {exc}") from None
     app = web.Application(client_max_size=1024)
     app.router.add_route("*", "/{tail:.*}", bridge.handle)
     app.cleanup_ctx.append(bridge.lifetime)
-    web.run_app(app, host="172.30.32.1", port=18099, access_log=None)
+    web.run_app(app, host="172.30.32.1", port=INGRESS_PORT, access_log=None)
