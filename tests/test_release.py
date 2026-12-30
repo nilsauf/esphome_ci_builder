@@ -142,12 +142,38 @@ class TemplatePublication(unittest.TestCase):
     def lock(self):
         return json.loads(git(self.template, "show", "main:builder.lock"))
 
+    def add_tested_change(self, content="new builder"):
+        (self.source / "LICENSE").write_text(content)
+        revision = commit(self.source, "Compatible change")
+        self.publisher.tested(revision)
+        return revision
+
+    def test_failed_main_tip_cannot_supply_the_publisher_or_renderer(self):
+        for name in ("publish_template.py", "render_template.py", "builder_lock.py", "json.py"):
+            (self.source / ".github/scripts" / name).write_text("raise SystemExit('Untested code ran')")
+        failed = commit(self.source, "Break publication")
+        self.publisher.tested(failed)
+        self.publisher.runs[-1]["conclusion"] = "failure"
+        self.publisher.tested(failed)
+        self.publisher.runs[-1]["event"] = "workflow_dispatch"
+        self.publish()
+        self.assertEqual(self.lock()["revision"], self.original)
+
+    def test_no_tested_publisher_leaves_the_template_empty(self):
+        publisher = self.source / ".github/scripts/publish_template.py"
+        script = publisher.read_text()
+        publisher.unlink()
+        self.publisher.runs.clear()
+        self.publisher.tested(commit(self.source, "Builder without publication tools"))
+        publisher.write_text(script)
+        commit(self.source, "Add the publisher")
+        self.assertIn("No tested publisher", self.publish(failure=True))
+        self.assertFalse(git(self.template, "for-each-ref"))
+
     def test_failed_tests_delayed_runs_and_identical_retries_do_not_write(self):
         self.publish()
         first = self.head()
-        (self.source / "LICENSE").write_text("new builder")
-        newer = commit(self.source, "Compatible change")
-        self.publisher.tested(newer)
+        newer = self.add_tested_change()
         self.publisher.runs[-1]["conclusion"] = "failure"
         self.assertIn("unchanged", self.publish())
         self.assertEqual(self.head(), first)
@@ -167,9 +193,7 @@ class TemplatePublication(unittest.TestCase):
         (self.source / "bridge/config.yaml").write_text("version: 9.0.0\n")
         release = commit(self.source, "Change the protocol")
         self.publisher.tested(release)
-        (self.source / "LICENSE").write_text("new builder")
-        fix = commit(self.source, "Compatible with the next release")
-        self.publisher.tested(fix)
+        fix = self.add_tested_change()
         (self.source / "bridge/exchange.py").write_text("PROTOCOL = 78\n")
         main = commit(self.source, "A future protocol")
         self.publisher.tested(main)
@@ -185,10 +209,33 @@ class TemplatePublication(unittest.TestCase):
         self.assertEqual(self.lock()["revision"], fix)
         self.assertEqual(self.lock()["addon"], "9.0.0")
 
+    def test_new_release_can_require_a_builder_older_than_the_previous_pin(self):
+        protocol = self.source / "bridge/exchange.py"
+        original = protocol.read_text()
+        protocol.write_text("PROTOCOL = 77\n")
+        (self.source / "bridge/config.yaml").write_text("version: 9.0.0\n")
+        release = commit(self.source, "Change the protocol")
+        self.publisher.tested(release)
+        protocol.write_text(original)
+        restored = commit(self.source, "Restore the original protocol")
+        self.publisher.tested(restored)
+        self.publish()
+        self.assertEqual(self.lock()["revision"], restored)
+
+        self.publisher.release("9.0.0", release, prerelease=True)
+        # A retry cannot assume the old pin is incompatible if its test data disappears.
+        self.publisher.changes["actions/workflows/tests.yml/runs"] = {"workflow_runs": self.publisher.runs[:-1]}
+        self.assertIn("changed", self.publish(failure=True))
+        self.assertEqual(self.lock()["revision"], restored)
+        self.publisher.changes.clear()
+        self.publish()
+        self.assertEqual(self.lock()["revision"], release)
+        self.assertEqual(self.lock()["addon"], "9.0.0")
+        self.assertIn("unchanged", self.publish())
+
     def test_independent_edits_to_the_template_stop_publication(self):
         self.publish()
-        (self.source / "LICENSE").write_text("new builder")
-        self.publisher.tested(commit(self.source, "Compatible change"))
+        self.add_tested_change()
         (self.template / "README.md").write_text("independent edits")
         git(self.template, "commit", "-qa", "--amend", "--no-edit")
         edited = self.head()
@@ -196,9 +243,19 @@ class TemplatePublication(unittest.TestCase):
         self.assertEqual(self.head(), edited)
         self.assertEqual(git(self.template, "show", "main:README.md"), "independent edits")
 
+    def test_rewinding_main_to_a_previous_publication_stops_writes(self):
+        self.publish()
+        original = self.head()
+        self.add_tested_change()
+        self.publish()
+        newest = self.head()
+        git(self.template, "switch", "-q", "-C", "main", original)
+        self.assertIn("unexpected", self.publish(failure=True))
+        self.assertEqual(self.head(), original)
+        self.assertEqual(git(self.template, "rev-parse", "refs/tags/last-published"), newest)
+
     def test_stale_test_results_cannot_roll_back_a_newer_builder(self):
-        (self.source / "LICENSE").write_text("new builder")
-        self.publisher.tested(commit(self.source, "Compatible change"))
+        self.add_tested_change()
         self.publish()
         newer = self.head()
         self.publisher.runs.pop()
@@ -242,9 +299,7 @@ class TemplatePublication(unittest.TestCase):
     def test_denied_write_leaves_the_previous_template_intact_and_retry_uses_the_same_release(self):
         self.publish()
         original = self.head()
-        (self.source / "LICENSE").write_text("new builder")
-        newer = commit(self.source, "Compatible change")
-        self.publisher.tested(newer)
+        newer = self.add_tested_change()
         reject = self.template / ".git/hooks/pre-receive"
         reject.write_text("#!/bin/sh\necho 'sensitive Git response' >&2\nexit 1\n")
         reject.chmod(0o755)
@@ -257,6 +312,17 @@ class TemplatePublication(unittest.TestCase):
         self.publish()
         self.assertEqual(self.lock()["revision"], newer)
         self.assertEqual(git(self.template, "rev-parse", "main^"), original)
+
+    def test_denied_checkpoint_update_cannot_advance_main(self):
+        self.publish()
+        original = self.head()
+        self.add_tested_change()
+        reject = self.template / ".git/hooks/update"
+        reject.write_text('#!/bin/sh\ntest "$1" != refs/tags/last-published\n')
+        reject.chmod(0o755)
+        self.assertIn("publication failed", self.publish(failure=True))
+        self.assertEqual(self.head(), original)
+        self.assertEqual(git(self.template, "rev-parse", "refs/tags/last-published"), original)
 
     def test_a_missing_environment_secret_does_not_fall_back_to_the_source_token(self):
         self.publisher.env["TEMPLATE_TOKEN"] = ""
@@ -273,12 +339,9 @@ class TemplatePublication(unittest.TestCase):
     def test_even_a_fast_forward_is_rejected_if_main_moves_during_the_push(self):
         self.publish()
         original = self.head()
-        license = self.source / "LICENSE"
-        license.write_text("second")
-        self.publisher.tested(commit(self.source, "Second builder"))
+        self.add_tested_change("second")
         self.publish()
-        license.write_text("third")
-        self.publisher.tested(commit(self.source, "Third builder"))
+        self.add_tested_change("third")
 
         # Simulate another writer moving main back between inspection and negotiation.
         # A plain fast-forward push would appear safe and silently undo their change.

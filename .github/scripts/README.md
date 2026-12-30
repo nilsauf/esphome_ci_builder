@@ -59,7 +59,9 @@ and writes directly to the template. You need no other checkout or Git remote.
    repository with `main` as its default branch. Leave it empty. Skip the
    README, license, and `.gitignore` options. In **Settings → General**, enable
    [Template repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-template-repository).
-   Limit write access and ensure the publishing maintainer can push to `main`.
+   Limit write access. Allow the publishing maintainer to push to `main` and
+   create and move the lightweight tag `last-published`. Leave both absent
+   until the publisher creates them together on the first successful push.
 2. In **nilsauf/esphome_ci_builder → Settings → Environments**, create
    [an environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
    named `template-publication`. Choose **Selected branches and tags** and
@@ -75,7 +77,8 @@ and writes directly to the template. You need no other checkout or Git remote.
    built-in read-only token for source history, releases, and test results.
 5. After **Tests** passes on a push to `main`, check **Actions → Publish builder
    template** in the source repository. To start it yourself, choose **Run
-   workflow** on `main`. Verify that the template contains only
+   workflow** on `main`. Confirm that `main` and `last-published` point to the
+   same commit. Verify that the template contains only
    `.github/workflows/esphome-remote.yml`, `.github/workflows/update-builder.yml`,
    `README.md`, `LICENSE`, and `builder.lock`. Compare the lock to the preview
    and test a fresh private copy before directing users to the template.
@@ -89,21 +92,32 @@ checks access to template metadata. The next push verifies write access.
 
 Successful **Tests** runs for pushes to `main` and successful **Release ESPHome CI
 Builder** runs on `main` trigger the same publisher. Jobs run one at a time.
-Each run reselects from current results, including when you retry. The latest
-published add-on includes experimental prereleases and excludes drafts.
+Before using the template token, the workflow checks out the newest commit in
+the first-parent history of `main` that passed **Tests** on a push to `main`.
+That commit supplies the publisher and renderer. If it lacks the publisher,
+wait for a push with the publication tools to pass **Tests**.
+
+Each run selects a compatible builder from current test results, including
+when you retry. The latest published add-on includes experimental prereleases
+and excludes drafts.
 
 - **Compatibility hold** means a tested commit requires a different add-on or
   lacks builder files. The newest compatible revision can still publish.
   If none qualifies, the previous template stays in place. The next add-on
-  release triggers another check, even if `main` has advanced.
+  release triggers another check, even if `main` has advanced. A newer release
+  can require an earlier builder if the previous pin fails compatibility checks.
+  Private copies still only propose updates to newer builder commits.
 - **Unchanged** means all five files already match. No commit is created.
-- **Failure** means you should check the preview, token, template settings, and
-  branch rules. If the destination changed, preserve and review that work.
-  Move intended changes through source review and have a maintainer restore the
-  last generated template commit before retrying. The publisher checks the
-  previous commit's recorded tree, rejects older builders and releases, and
-  rechecks the selection and destination before one push. The push requires
-  the exact previous branch tip, or an absent branch for the initial commit.
+- **Failure** means you should check the preview, token, template settings,
+  and branch and tag rules. The publisher rechecks the selection and destination
+  before an atomic push. Both `main` and `last-published` must still match the
+  last inspected commit. If the server cannot update both together, the push fails.
+
+If either reference is missing or they disagree, preserve and review independent
+work before making repairs. Verify the last successful publication against its
+workflow run, `builder.lock`, and the tree recorded in the template commit.
+Have a maintainer restore both `main` and the lightweight `last-published` tag
+to that verified commit. Bring intended changes through source review.
 
 After resolving a failure, run **Actions → Publish builder template → Run
 workflow** on `main`. This retries publication independently of the add-on
@@ -131,9 +145,10 @@ results separate. Omit tokens, device projects, and log contents.
    transfer, draft release deletion, the isolated receiver test, and cold and
    warm probe compilations.
 4. Confirm the test repository allows GitHub Actions to create pull requests
-   as described in its README. After the template publishes a new compatible
-   revision, run **Check for builder updates** twice on the private default
-   branch. Expect one open pull request changing only `builder.lock`. Review
+   as described in its README. Wait for the template to publish a newer
+   compatible builder with the same `workflow` version in `builder.lock`. Run
+   **Check for builder updates** twice on the private default branch. Expect
+   one open pull request changing only `builder.lock`. Review
    the comparison and required versions. Repeat the self-test while review
    is pending. Expect the original revision.
 5. Have the owner merge the pull request. Start a fresh self-test and expect

@@ -35,12 +35,31 @@ jobs:
       - name: Check the exact branch name
         run: test "$GITHUB_REF" = refs/heads/main
 
-      # A delayed run must use the current trusted publisher, even on a retry.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      # A delayed run can find an untested tip. Switch before running any source code.
+      - name: Pin the publisher to the newest tested push to main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp 'repos/nilsauf/esphome_ci_builder/actions/workflows/tests.yml/runs?per_page=100' |
+            jq -r '.[].workflow_runs[] | select(.head_branch == "main" and .event == "push" and
+                   .status == "completed" and .conclusion == "success") | .head_sha' > "$RUNNER_TEMP/passed"
+          if ! revision=$(git rev-list --first-parent HEAD | grep -Fxf "$RUNNER_TEMP/passed" | sed -n '1p'); then
+            echo "::error::No successful Tests push to main found."
+            exit 1
+          fi
+          git switch --discard-changes --detach "$revision"
+          git clean -ffdx
+          if [[ ! -f .github/scripts/publish_template.py ]]; then
+            echo "::error::No tested publisher is available. Wait for Tests to pass on main."
+            exit 1
+          fi
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

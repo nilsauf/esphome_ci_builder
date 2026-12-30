@@ -5,6 +5,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
+
+import yaml
 
 from bridge.repo_template import ADDON
 
@@ -35,6 +38,8 @@ def copy_source(repo):
         ".github/actions/build/action.yml", ".github/actions/remote/action.yml",
         ".github/actions/remote/cache.cjs", ".github/actions/remote/main.cjs",
         ".github/workflows/esphome-remote.yml", ".github/scripts/builder_lock.py",
+        ".github/scripts/select_builder.py", ".github/scripts/render_template.py",
+        ".github/scripts/publish_template.py",
         ".github/scripts/update_builder.py", ".github/template/bootstrap.yml",
         ".github/template/README.md", ".github/template/esphome-remote.yml",
         ".github/template/update-builder.yml", *("bridge/" + path for path in ADDON),
@@ -83,8 +88,9 @@ else:
 fixture = Path(os.environ["GITHUB_FIXTURE"])
 state = json.loads(fixture.read_text())
 data = state["api"][key]
-if key in state["changes"]:
-    state["api"][key] = state["changes"].pop(key)
+if key == "destination" and state["changes"]:
+    state["api"].update(state["changes"])
+    state["changes"].clear()
     fixture.write_text(json.dumps(state))
 print(json.dumps([data] if "--slurp" in sys.argv else data))
 """)
@@ -107,6 +113,18 @@ print(json.dumps([data] if "--slurp" in sys.argv else data))
         self.api["commits/main"] = {"sha": git(self.source, "rev-parse", "main")}
         fixture = self.source.parent / "github.json"
         fixture.write_text(json.dumps(dict(api=self.api, changes=self.changes)))
-        return subprocess.run([sys.executable, "-B", ROOT / ".github/scripts/publish_template.py"],
-                              cwd=self.source, text=True, capture_output=True,
-                              env=self.env | {"GITHUB_FIXTURE": str(fixture)})
+        workflow = yaml.safe_load((ROOT / ".github/workflows/publish-template.yml").read_text())
+        with TemporaryDirectory(dir=self.source.parent) as tmp:
+            checkout = Path(tmp) / "checkout"
+            git(self.source, "clone", "-q", "--branch", "main", ".", checkout)
+            for step in workflow["jobs"]["publish"]["steps"]:
+                if "GH_TOKEN" not in step.get("env", {}):
+                    continue
+                env = self.env | {"GITHUB_FIXTURE": str(fixture), "RUNNER_TEMP": tmp}
+                if "TEMPLATE_TOKEN" not in step["env"]:
+                    env.pop("TEMPLATE_TOKEN")
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=checkout,
+                                        text=True, capture_output=True, env=env)
+                if result.returncode:
+                    return result
+            return result
