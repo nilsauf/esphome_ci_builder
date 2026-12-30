@@ -122,6 +122,8 @@ td .badge{white-space:nowrap}
 p,.muted,small,dt,footer,.meta{color:var(--fg)}
 small{font-size:13.5px;line-height:1.5}
 .tablePanel+p,.notice,.alert,#box,#checkResult{margin:16px 0}
+#checkResult{overflow-wrap:anywhere}
+#selfTest{margin:8px 0 16px}
 .notice,.alert{padding:12px 16px;background:var(--pale);color:var(--ink);border-radius:10px}
 .alert{color:var(--warn);background:var(--danger)}
 #cacheError{color:var(--warn)}

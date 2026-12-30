@@ -62,7 +62,7 @@ let cache={tools:256*MB,objects:128*MB,total:384*MB,repo_bytes:512*MB,limit_gb:1
 const paths=[];
 const deletions=[];
 const rowDelete=()=>els.cacheRows.children[0].children[1].children[0].children[6].children[0];
-let poll;
+let poll, checkMessage='Access confirmed';
 const reply=data=>({ok:true,json:async()=>JSON.parse(JSON.stringify(data))});
 async function fetch(url,opt) {
   paths.push(url);
@@ -88,7 +88,7 @@ async function fetch(url,opt) {
     s.revision++;
     Object.assign(s,{active:false,current:null,ready:false,countdown:0});
   }
-  if (url==='./check') s.message='Access confirmed';
+  if (url==='./check') s.message=checkMessage;
   return reply(s);
 }
 const document={
@@ -256,6 +256,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.setup.open,true);
   assert.equal(els.setup.parent,els.setupHome);
   assert.equal(els.workflowLink.hidden,true);
+  assert.equal(els.workflowLink.href,undefined);
+  assert.equal(els.selfTest.hidden,true);
   assert.equal(els.releasesLink.hidden,true);
   assert.equal(els.totalCache.textContent,'–');
   els.toStatus.onclick({preventDefault(){}});
@@ -264,13 +266,36 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.setup.parent,els.setupSettings);
   assert.equal(els.settings.hidden,false);
   assert.deepEqual(paths,['./status','./status']);
-  s.paired=true;
-  s.repo='user/esp';
+  // Restart with the saved repository and a custom workflow, before pairing.
+  s.csrf='new-session';
+  s.repo='team/firmware';
+  s.settings.workflow_file='team-build.yaml';
   s.settings.direct_build_enabled=false;
   s.settings.cache_enabled=false;
   await poll();
   assert.equal(els.newBuild.hidden,true);
   assert.equal(els.mode.textContent,'Off');
   assert.equal(paths.at(-1),'./status');
+  checkMessage='Enable the workflow in GitHub Actions.';
+  await els.check.onclick();
+  assert.equal(els.checkResult.textContent,checkMessage);
+  checkMessage='The default branch is stable.';
+  await els.check.onclick();
+  assert.equal(els.checkResult.textContent,checkMessage);
+  assert.equal(els.setup.open,false);
+  assert.equal(els.workflowLink.hidden,false);
+  assert.equal(els.selfTest.hidden,false);
+  assert.equal(els.workflowLink.href,'https://github.com/team/firmware/actions/workflows/team-build.yaml');
+  assert.equal(els.workflowLink.onclick,undefined);
+  assert.deepEqual(paths,['./status','./status','./status','./check','./check']);
+  const connection=html.split('id="check"')[1].split('</article>')[0];
+  assert.match(connection,/id="workflowLink"/);
+  for (const instruction of ['Run workflow','default branch','release_id','channel','bridge_public',
+                             'empty','45','GITHUB_TOKEN','runner minutes']) {
+    assert.ok(connection.includes(instruction),instruction);
+  }
+  s.paired=true;
+  await poll();
+  assert.equal(els.newBuild.hidden,true);
   console.log('Dashboard tabs, phase markers, history, cache deletion, settings and setup guide OK');
 })().catch(err=>{console.error(err); process.exitCode=1;});
