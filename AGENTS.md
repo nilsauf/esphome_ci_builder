@@ -18,13 +18,13 @@ Use US English throughout this repository. This includes documentation, dashboar
 - Use the ESPHome receiver for pairing and delivery. Send compiler output to Device Builder. Mark a build successful after the receiver accepts the firmware.
 - Use the GitHub API and the private repository's default branch for remote jobs. Protect tokens, keys, device projects, and log contents. Keep them out of source control, the repository template, and build history.
 - Keep caches isolated by installation and relative YAML path. A single-device clean must leave other devices untouched. Use `tests/cache_keys.json` to check that Python and JavaScript agree on cache keys.
-- Match the ESPHome image in `bridge/Dockerfile`, `bridge/remote.py`, and the workflow. For a release, update the version in `bridge/config.yaml`, the dashboard footer, and both guides.
+- Match the ESPHome image in `bridge/Dockerfile`, `bridge/remote.py`, and the workflow. For a release, update the version in `bridge/config.yaml`, the dashboard footer, and both guides. Add the new version to the public `bridge/CHANGELOG.md`. Keep the publishing workflow and script out of the private build template.
 
 ## Template and verification
 
 The downloadable repository combines installed add-on files with `bridge/repo-assets.zip`. When adding or removing files, check the `PROJECT` and `ADDON` lists in `bridge/repo_template.py`, the Dockerfile's `COPY` instructions, and the setup guide's Git commands. Regenerate the archive after editing a file in `PROJECT`, including tests and this document.
 
-Run these commands from the repository root with Python 3.11 or later, aiohttp, cryptography, PyYAML, Node.js, Git, GNU tar, and zstd available.
+Run these commands from the repository root with Python 3.11 or later, aiohttp, cryptography, PyYAML, Node.js, Git, GNU tar, jq, and zstd available.
 
 ```sh
 python3 -B bridge/repo_template.py

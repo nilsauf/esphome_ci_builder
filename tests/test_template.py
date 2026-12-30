@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+import yaml
 from bridge import app, repo_template as template
 
 URL = "/esphome-build-repo.zip"
@@ -67,11 +68,16 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("..",Path(name).parts)
                 self.assertNotIn(Path(name).name, {"options.json","secrets.yaml","identity.json",
                                                  "build-cache.key","cache-generations.json","build-history.json"})
-                self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
-                                 f"Refresh template with python3 bridge/repo_template.py ({name})")
                 self.assertNotIn(bridge.remote.repo.encode(), archive.read(name))
                 self.assertNotIn(bridge.remote.api.token.encode(), archive.read(name))
                 self.assertNotIn(bridge.csrf.encode(), archive.read(name))
+                if name == "bridge/config.yaml":
+                    local = yaml.safe_load((ROOT / name).read_bytes())
+                    local.pop("image", None)
+                    self.assertEqual(yaml.safe_load(archive.read(name)), local)
+                    continue
+                self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
+                                 f"Refresh template with python3 bridge/repo_template.py ({name})")
 
     async def test_guide_and_real_repo_layout(self):
         home = (await app.Bridge({}).handle(request("/"))).text

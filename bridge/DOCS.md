@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.10.4
+# ESPHome CI Builder 0.10.5
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -8,11 +8,11 @@ ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Build
 
 ## Set up your build repository
 
-The [public app repository](https://github.com/nilsauf/esphome_ci_builder#install-the-add-on) supplies ESPHome CI Builder to the Home Assistant app store. Start the add-on with the default settings and select **Open web UI**. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
+The [public app repository](https://github.com/nilsauf/esphome_ci_builder#install-the-add-on) supplies ESPHome CI Builder to the Home Assistant app store. Home Assistant downloads the matching image from GHCR. Start the add-on with the default settings and select **Open web UI**. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
 
 ### 1. Download the template
 
-Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. If you already have the full release ZIP, open its `esphome_ci_builder/` folder instead.
+Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. Use this template instead of copying the public `esphome_ci_builder/` source tree into your private repository. It omits the public release workflow and the `image` setting so local installations build from source.
 
 The folder containing `runner.py` is the repository root. Include hidden files when copying the contents. Check for these paths before publishing.
 
@@ -96,7 +96,7 @@ To manage updates yourself, disable **Update ESPHome** in Actions. From the repo
 
 ## Update GitHub Actions
 
-Dependabot updates the workflow files, which are also bundled in the downloadable template. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
+Dependabot updates GitHub Actions. The template includes the test, remote build, and ESPHome update workflows. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
 
 ## Running builds
 

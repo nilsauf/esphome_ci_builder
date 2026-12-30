@@ -1,17 +1,14 @@
 name: ESPHome CI Builder
 slug: esphome_ci_builder
-version: "0.10.4"
+version: "0.10.5"
 description: "Build ESPHome firmware on GitHub Actions with an encrypted cache for each device."
 url: https://github.com/nilsauf/esphome_ci_builder
+image: ghcr.io/nilsauf/esphome_ci_builder
 arch:
   - aarch64
   - amd64
-startup: application
-boot: auto
-init: true
 host_network: true
 hassio_api: true
-hassio_role: default
 ingress: true
 ingress_port: 18099
 panel_icon: mdi:chip

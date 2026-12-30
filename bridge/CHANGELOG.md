@@ -1,5 +1,10 @@
 # ESPHome CI Builder changelog
 
+## 0.10.5
+
+- Home Assistant now downloads a prebuilt image for amd64 and aarch64. The private template still builds from source for local installations.
+- Each release checks the Home Assistant configuration and tests the ESPHome receiver on both architectures.
+
 ## 0.10.4
 
 - Licensed the project and its build repository template under GPL-3.0-only. New downloads include the license.

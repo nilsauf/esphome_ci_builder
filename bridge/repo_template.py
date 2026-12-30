@@ -41,7 +41,12 @@ def include(archive, base, names, prefix=""):
             raise ValueError(f"Missing or redirected release file: {name}")
         info = ZipInfo(prefix + name)
         info.external_attr = 0o100644 << 16
-        archive.writestr(info, source.read_bytes(), compress_type=ZIP_DEFLATED)
+        content = source.read_bytes()
+        if name == "config.yaml":
+            # Local installations must build the downloaded sources.
+            content = b"".join(line for line in content.splitlines(keepends=True)
+                               if not line.startswith(b"image:"))
+        archive.writestr(info, content, compress_type=ZIP_DEFLATED)
 
 
 def seed():

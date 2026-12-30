@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.10.4
+# ESPHome CI Builder 0.10.5
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -15,7 +15,7 @@ On Home Assistant OS (amd64 or aarch64), use this button to add the public ESPHo
 [![Add the ESPHome CI Builder repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnilsauf%2Fesphome_ci_builder)
 
 1. Select **Add** in Home Assistant. If the button doesn't open the dialog, go to **Settings → Apps → Install app → ⋮ → Repositories**, enter `https://github.com/nilsauf/esphome_ci_builder`, and select **Add**.
-2. Find **ESPHome CI Builder** in the app store and select **Install**. Home Assistant builds the add-on on your device.
+2. Find **ESPHome CI Builder** in the app store and select **Install**. Home Assistant downloads the matching image from the GitHub Container Registry (GHCR).
 3. Enable **Start on boot**, select **Start**, then **Open web UI**.
 
 You can download the template with the default settings. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
@@ -23,7 +23,7 @@ You can download the template with the default settings. The `repository` and `g
 <details>
 <summary>Install a local copy for development</summary>
 
-Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esphome_ci_builder/` on Home Assistant OS. Check that `/local_apps/esphome_ci_builder/config.yaml` exists. Older installations use `/addons` for local apps. In the app store, select **⋮ → Check for updates**, then install **ESPHome CI Builder** under **Local apps**. Stop any other copy before starting this one so the ports are available.
+Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esphome_ci_builder/` on Home Assistant OS. If you copied the public source tree, remove the top-level `image` line from the local copy of `config.yaml` to build your changes. Older installations use `/addons` for local apps. In the app store, select **⋮ → Check for updates**, then install **ESPHome CI Builder** under **Local apps**. Stop any other copy before starting this one so the ports are available.
 
 </details>
 
@@ -31,7 +31,7 @@ Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esp
 
 ### 1. Download the template
 
-Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. If you already have the full release ZIP, open its `esphome_ci_builder/` folder instead.
+Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. Use this template instead of copying the public `esphome_ci_builder/` source tree into your private repository. It omits the public release workflow and the `image` setting so local installations build from source.
 
 The folder containing `runner.py` is the repository root. Include hidden files when copying the contents. Check for these paths before publishing.
 
@@ -115,7 +115,7 @@ To manage updates yourself, disable **Update ESPHome** in Actions. From the repo
 
 ## Update GitHub Actions
 
-Dependabot updates the workflow files, which are also bundled in the downloadable template. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
+Dependabot updates GitHub Actions. The template includes the test, remote build, and ESPHome update workflows. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
 
 ## Dashboard
 
@@ -270,7 +270,16 @@ See the [changelog](https://github.com/nilsauf/esphome_ci_builder/blob/main/brid
 
 ## Development
 
-Home Assistant reads `repository.yaml` from the public repository and discovers the add-on in `bridge/config.yaml`. The private build template omits the store manifest. For each public release, increase the add-on version in `bridge/config.yaml` so Home Assistant can offer the update. Keep the dashboard footer and both guides in sync.
+### Publish the app
+
+Home Assistant discovers the app through `repository.yaml` and `bridge/config.yaml` on the public repository's default branch. The private template omits the store manifest, release workflow, and publishing script.
+
+1. Update `version` in `bridge/config.yaml`, the dashboard footer, and both guides. Add an entry at the top of `bridge/CHANGELOG.md` under `## X.Y.Z`. Refresh the template and run the tests below.
+2. A push changing `bridge/config.yaml` on `main` starts **Release ESPHome CI Builder**. The workflow validates the configuration, runs the test suite, then builds and tests the receiver on native amd64 and arm64 runners. It uses the repository's workflow token with package and release write permissions.
+3. On the first run, open the GitHub package settings for `esphome_ci_builder` and set visibility to **Public** once the candidates appear. If the anonymous access check failed, rerun the failed job. The workflow publishes both architectures under `ghcr.io/nilsauf/esphome_ci_builder:X.Y.Z` and creates a GitHub release tagged `vX.Y.Z`. Experimental builds are prereleases.
+4. Verify a fresh install and an update in Home Assistant OS. Home Assistant can see the new version before GHCR has the image. If the download fails, check the release job and package visibility before retrying. Retry the original run after an interruption. Use a new version for code changes.
+
+### Source layout
 
 | Module | Responsibility |
 | --- | --- |
@@ -299,7 +308,7 @@ The template test compares the downloaded files with the source tree. Rebuild th
 
 ### Run offline tests
 
-Use Linux with Python 3.11 or later, `aiohttp`, `cryptography`, `PyYAML`, Git, GNU tar, zstd, and Node.js. From the repository root, run the following checks.
+Use Linux with Python 3.11 or later, `aiohttp`, `cryptography`, `PyYAML`, Git, GNU tar, jq, zstd, and Node.js. From the repository root, run the following checks.
 
 ```sh
 python3 -B -W error::ResourceWarning -m unittest discover -s tests -v
