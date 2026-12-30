@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from unittest.mock import patch
 
 import yaml
@@ -49,6 +50,12 @@ class PinnedSession(BuilderSession):
         self.initial = commit(self.source, "First builder")
         self.enterContext(patch.object(remote, "STATUS_INTERVAL", .05))
 
+    def render(self, revision, destination):
+        preview = dict(status="selected", revision=revision, addon="0.11.1",
+                       addon_revision=self.initial, esphome="2026.12.3", held=[])
+        subprocess.run([sys.executable, "-B", ROOT / ".github/scripts/render_template.py", destination],
+                       input=json.dumps(preview), cwd=self.source, text=True, check=True)
+
     def run_job(self, run, args):
         # GitHub freezes the workflow and github.sha at dispatch, before queueing.
         sha = git(self.private, "rev-parse", f"refs/heads/{self.default_branch}")
@@ -58,10 +65,14 @@ class PinnedSession(BuilderSession):
         await self.proceed.wait()
         workflow = git(self.private, "show", f"{sha}:.github/workflows/{self.workflow_file}")
         job = yaml.safe_load(workflow)["jobs"]["builder"]
+        workspace = self.root / f"workspace-{run}"
+        return await self.run_steps(job, sha, workspace, run, args)
+
+    async def run_steps(self, job, sha, workspace, run=None, args=None):
         self.assertEqual(job["if"], "github.event.repository.private == true && "
                          "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)")
-        workspace = self.root / f"workspace-{run}"
         workspace.mkdir()
+        log = []
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/checkout@"):
                 checkout = step["with"]
@@ -72,17 +83,20 @@ class PinnedSession(BuilderSession):
                 git(dest, "checkout", "-q", "--detach", checkout["ref"].replace("${{ github.sha }}", sha))
             elif "run" in step:
                 # The actual fetch must use the official URL. Block all network protocols.
-                env = dict(PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
+                env = dict(PATH=os.environ["PATH"], GITHUB_API_URL=self.api_root.rstrip("/"),
+                           GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
                            GIT_CONFIG_KEY_0=f"url.{self.source.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=SOURCE)
                 proc = await asyncio.create_subprocess_exec(
                     step["shell"], "-eo", "pipefail", "-c", step["run"], cwd=workspace, env=env,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
                 output, _ = await proc.communicate()
+                log.append(output.decode())
                 if proc.returncode:
-                    raise subprocess.CalledProcessError(proc.returncode, "Fetch builder", output=output)
+                    raise subprocess.CalledProcessError(proc.returncode, step["name"], output=output)
             else:
                 return await self.run_builder(workspace, run, args, step["uses"])
-        self.fail("The private workflow did not run a builder.")
+        self.assertIsNone(run, "The private workflow did not run a builder.")
+        return "".join(log)
 
     async def build_at(self, revision):
         logs = []
@@ -101,12 +115,10 @@ class PinnedSession(BuilderSession):
 class Approved(PinnedSession):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        self.render(self.initial, self.private)
         init_repo(self.private)
-        workflow = self.private / ".github/workflows" / self.workflow_file
-        workflow.parent.mkdir(parents=True)
-        shutil.copyfile(ROOT / ".github/template/esphome-remote.yml", workflow)
         self.lock = self.private / "builder.lock"
-        self.pin(self.initial)
+        commit(self.private, "Approve builder")
 
     def pin(self, revision):
         self.lock.write_text(json.dumps(dict(revision=revision, addon="0.11.1", esphome="2026.12.3", workflow=1)))

@@ -1,0 +1,19 @@
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  with:
+    ref: ${{ github.sha }}
+    path: approved
+    persist-credentials: false
+    sparse-checkout: /builder.lock
+    sparse-checkout-cone-mode: false
+
+- name: Fetch the approved builder
+  shell: bash
+  run: |
+    revision=$(python3 -I - <<'PYTHON'
+    # Validate builder.lock
+    PYTHON
+    )
+    git init -q builder
+    git -C builder fetch --depth=1 --no-tags https://github.com/nilsauf/esphome_ci_builder.git "$revision"
+    git -C builder checkout --detach FETCH_HEAD
+    test "$(git -C builder rev-parse HEAD)" = "$revision"

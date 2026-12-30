@@ -40,46 +40,5 @@ jobs:
     # The bridge adds 20 minutes for setup and cache upload. Bound manual inputs too.
     timeout-minutes: ${{ inputs.job_timeout_minutes >= 25 && inputs.job_timeout_minutes <= 80 && inputs.job_timeout_minutes || 45 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          path: approved
-          persist-credentials: false
-          sparse-checkout: /builder.lock
-          sparse-checkout-cone-mode: false
-
-      - name: Fetch the approved builder
-        shell: bash
-        run: |
-          revision=$(python3 -I - <<'PYTHON'
-          import json, re
-          from pathlib import Path
-
-          def unique(pairs):
-              data = dict(pairs)
-              if len(data) != len(pairs):
-                  raise ValueError
-              return data
-
-          path = Path("approved/builder.lock")
-          if path.is_symlink() or not path.is_file():
-              raise SystemExit("Expected a regular builder.lock file at the approved commit.")
-          try:
-              lock = json.loads(path.read_text(), object_pairs_hook=unique)
-              if (set(lock) != {"revision", "addon", "esphome", "workflow"}
-                      or type(lock["workflow"]) is not int or lock["workflow"] != 1
-                      or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", lock["addon"])
-                      or not re.fullmatch(r"[0-9]{4}\.[0-9]{1,2}\.[0-9]+", lock["esphome"])
-                      or not re.fullmatch(r"[a-f0-9]{40}", lock["revision"])):
-                  raise ValueError
-          except (TypeError, ValueError):
-              raise SystemExit("Invalid builder.lock or unsupported workflow version.") from None
-          print(lock["revision"])
-          PYTHON
-          )
-          git init -q builder
-          git -C builder fetch --depth=1 --no-tags https://github.com/nilsauf/esphome_ci_builder.git "$revision"
-          git -C builder checkout --detach FETCH_HEAD
-          test "$(git -C builder rev-parse HEAD)" = "$revision"
-
+      # Include the approved builder
       - uses: ./builder/.github/actions/build
