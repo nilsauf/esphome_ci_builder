@@ -7,8 +7,6 @@ if __package__:
 else:
     from common import LOCAL, Problem
 
-INGRESS_PORT = 18099
-
 
 def integer(name, value, low, high):
     if type(value) is not int or not low <= value <= high:
@@ -55,7 +53,7 @@ class Settings:
     repository: str = ""
     github_token: str = field(default="", repr=False)
     workflow_file: str = "esphome-remote.yml"
-    listen_lan: bool = True
+    listen_lan: bool = False
     build_port: int = LOCAL
     direct_build_enabled: bool = True
     esphome_slug: str = "5c53de3b_esphome"
@@ -83,8 +81,6 @@ class Settings:
             if type(getattr(self, name)) is not bool:
                 raise Problem(f"{name} must be true or false.")
         integer("build_port", self.build_port, 1024, 65535)
-        if self.build_port == INGRESS_PORT:
-            raise Problem(f"build_port {INGRESS_PORT} is reserved for the web interface.")
         integer("runner_start_timeout_minutes", self.runner_start_timeout_minutes, 1, 30)
         integer("poll_interval_seconds", self.poll_interval_seconds, 3, 30)
         if not isinstance(self.workflow_file, str) or not re.fullmatch(

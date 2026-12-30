@@ -4,7 +4,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 if __package__:
     from .common import LOCAL, Problem
@@ -51,35 +51,42 @@ def job_id(job):
 FINAL = {"completed", "failed", "cancelled", "canceled", "success", "succeeded"}
 
 
+async def ingress_port(client, slug):
+    """Ask the Supervisor for this app's port or the local Device Builder's port."""
+    if not re.fullmatch(r"[a-z0-9_]+", slug):
+        raise Problem("Invalid app slug.")
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise Problem("Supervisor API unavailable.")
+    error = ("Cannot read the app's Ingress port. Check Supervisor access and restart the app."
+             if slug == "self" else
+             "Cannot read the ESPHome Ingress port. Check esphome_slug and start Device Builder.")
+    try:
+        async with client.get(f"http://supervisor/addons/{slug}/info",
+                              headers={"Authorization": "Bearer " + token},
+                              allow_redirects=False) as response:
+            if response.status != 200:
+                raise Problem(error)
+            port = (await response.json())["data"]["ingress_port"]
+    except (ClientError, OSError, TimeoutError, ValueError, KeyError, TypeError):
+        raise Problem(error) from None
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise Problem(error)
+    return port
+
+
 class Dashboard:
     def __init__(self, slug, build_port=LOCAL):
         self.slug = slug
         self.build_port = build_port
         self.port = None
 
-    async def resolve(self, client):
-        if not re.fullmatch(r"[a-z0-9_]+", self.slug):
-            raise Problem("Check the ESPHome Device Builder slug.")
-        token = os.environ.get("SUPERVISOR_TOKEN")
-        if not token:
-            raise Problem("Supervisor API unavailable.")
-        async with client.get(f"http://supervisor/addons/{self.slug}/info",
-                              headers={"Authorization": "Bearer " + token},
-                              allow_redirects=False) as response:
-            if response.status != 200:
-                raise Problem("ESPHome Device Builder not found. Check esphome_slug and Supervisor access.")
-            data = (await response.json())["data"]
-            port = data.get("ingress_port")
-            if type(port) is not int or not 1 <= port <= 65535:
-                raise Problem("ESPHome ingress port missing. Is Device Builder running?")
-            return port
-
     @asynccontextmanager
     async def _snapshot(self):
         try:
             async with ClientSession(timeout=ClientTimeout(total=10)) as client:
                 if self.port is None:
-                    self.port = await self.resolve(client)
+                    self.port = await ingress_port(client, self.slug)
                 async with client.ws_connect(f"http://127.0.0.1:{self.port}/ws",
                                              max_msg_size=16*1024*1024) as ws:
                     info = await asyncio.wait_for(ws.receive_json(), 7)

@@ -10,10 +10,10 @@ configuration:
     description: "Filename under .github/workflows/ on the default branch. Omit the path. The template uses esphome-remote.yml."
   listen_lan:
     name: Offer the build server on the network
-    description: "Listen on all Home Assistant IPv4 interfaces. Turn off to listen only on 127.0.0.1."
+    description: "Off by default for local pairing on 127.0.0.1. Enable only for a trusted LAN client. This opens the build port on all IPv4 interfaces."
   build_port:
     name: Build server TCP port
-    description: "1024 to 65535, default 16055. Port 18099 is reserved. Update the pairing in ESPHome if you change the port."
+    description: "1024 to 65535, default 16055. Choose a free port and update the pairing in ESPHome if you change it. Home Assistant assigns the web interface a separate port."
   direct_build_enabled:
     name: Device list and direct builds in this app
     description: "Compile without flashing through the local Device Builder paired with 127.0.0.1. Install in ESPHome also works when this option is off."

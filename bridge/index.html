@@ -161,9 +161,9 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <li><code>repository</code> is the URL of your private repository, such as <code>https://github.com/YOUR-USERNAME/esphome-build</code></li>
 <li><code>github_token</code> is your GitHub token</li>
 </ul>
-<p>All other options have defaults. If you rename the workflow file, update <code>workflow_file</code>. Use the port specified by <code>build_port</code> in ESPHome.</p>
+<p>If you rename the workflow file, update <code>workflow_file</code>. When both apps share the host network, pair with <code>127.0.0.1</code> and the configured build port (default <code>16055</code>). Only enable <code>listen_lan</code> for a trusted client that needs the host's LAN address.</p>
 <p>Save the settings, restart the add-on and select <b>Check GitHub</b>. This checks read access to the private repository and the active workflow. Pair the server in ESPHome and test <b>Install → Manual download</b> with <code>examples/probe.yaml</code>.</p>
-<p>If the pairing window has closed, restart the unpaired add-on.</p>
+<p>Do not flash the probe. If the pairing window has closed, restart the unpaired add-on.</p>
 <a href="#action" id="toStatus">Go to Check GitHub ↓</a>
 </li>
 </ol>
@@ -213,7 +213,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
 <div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome CI Builder · 0.10.5 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
+<footer>ESPHome CI Builder · 0.11.0 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

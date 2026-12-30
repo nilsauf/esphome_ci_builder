@@ -37,7 +37,10 @@ async def fake_runner(reader, writer):
 async def test_image():
     assert not app.RECEIVER.exists() and not Path(t.SOCK).exists()
     assert not app.IDENTITY.exists() and not (app.DATA / "options.json").exists()
-    b = app.Bridge({"listen_lan":False})
+    b = app.Bridge({})
+    assert not b.listen_lan
+    app.DATA.mkdir(mode=0o700, exist_ok=True)
+    assert app.repo_template.download()
     service = asyncio.create_task(b.receiver())
     try:
         async with asyncio.timeout(90):
@@ -59,6 +62,10 @@ async def test_image():
         with suppress(asyncio.CancelledError):
             await service
 
+    # Exercise the same atomic hard link used on the first successful pairing.
+    (app.RECEIVER / c.NAMES[2]).write_text('{"pin_sha256":"' + "a" * 64 + '"}')
+    c.save_new(c.snapshot(app.RECEIVER), app.IDENTITY)
+    assert app.IDENTITY.is_file()
     path, source, data = t.project("sample/device/test.yaml")
     (t.ROOT / source).mkdir(parents=True, exist_ok=True)
     (t.ROOT / path).write_text("test")

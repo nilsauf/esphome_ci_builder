@@ -1,10 +1,10 @@
-# ESPHome CI Builder 0.10.5
+# ESPHome CI Builder 0.11.0
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
 **GitHub Actions is currently the only supported CI provider.** You need a private GitHub.com repository and a token scoped to that repository. The add-on acts as a bridge to GitHub over outbound HTTPS, so you can run it without a VPN, a public IP address, or port forwarding.
 
-**Prototype status.** The offline tests simulate GitHub and compilation. A complete build with GitHub, Home Assistant OS, and a paired Device Builder still needs verification. The adapter depends on ESPHome's CLI and directory layout. Start with the workflow self-test, then use **Install → Manual download** with the sample project. Do not flash the sample to a device.
+**Experimental release.** The offline tests simulate GitHub and compilation. A complete build with GitHub, Home Assistant OS, and a paired Device Builder still needs verification. The adapter depends on ESPHome's CLI and directory layout. Start with the workflow self-test, then use **Install → Manual download** with the sample project. Do not flash the sample to a device.
 
 ## Set up your build repository
 
@@ -75,9 +75,15 @@ Create a [fine-grained personal access token](https://github.com/settings/person
 
 In Home Assistant, open the add-on's **Configuration** tab. Enter your repository URL in `repository` and the token in `github_token`. Save, restart the add-on, then open **Settings → Check GitHub** in the dashboard. This verifies read access to the private repository and the active workflow. The first build tests write access.
 
+## Network access and upgrades
+
+The app uses the host network so Device Builder can pair over loopback and the dashboard can request direct builds. The Supervisor assigns the Ingress port at startup. The web UI accepts requests only from the Supervisor. The app uses Supervisor API access with the default role to read its own Ingress port and the port of ESPHome Device Builder. Leave protection mode on. The AppArmor profile limits program execution and file access.
+
+**Upgrading from a version before 0.11.0?** Check `listen_lan` under **Configuration** before restarting. Explicit settings still apply. If the pairing uses the host's LAN address, keep LAN access enabled for that pairing or pair again over loopback. Restrict LAN access to trusted clients and never forward the build port to the internet.
+
 ## Pair with ESPHome and test a build
 
-1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. Use the Home Assistant host's LAN address and the displayed TCP port, normally `16055`. If both apps share the host network, use `127.0.0.1` to enable direct builds from the add-on.
+1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. When both apps share the host network, use `127.0.0.1` and the displayed TCP port (default `16055`). For a separate trusted client, enable `listen_lan`, restart the app, and use the Home Assistant host's LAN address. Direct builds require loopback.
 2. Compare the fingerprints before entering the one-time key shown on **Overview**. Restart the unpaired add-on if the pairing window has closed.
 3. Wait for **Connected**. Enable automatic routing, select only this bridge as the active receiver, set the version policy to `exact_required`, and disable the local pool.
 4. Copy `examples/probe.yaml` into the top level of Device Builder. Choose **Install → Manual download** and check the compiler output in ESPHome. **Do not flash the probe.**
@@ -155,8 +161,8 @@ Only `repository` and `github_token` are required for your first build. Save cha
 | `repository` | Empty | Private GitHub.com repository URL, such as `https://github.com/YOUR-USERNAME/esphome-build`, or `owner/repo`. |
 | `github_token` | Empty | Fine-grained token with read and write access to Actions and Contents for this repository. |
 | `workflow_file` | `esphome-remote.yml` | Filename under `.github/workflows/` on the default branch. Omit the path. If you rename the file, update this setting too. |
-| `listen_lan` | `true` | Listen on all IPv4 interfaces. Set to `false` to accept only connections to `127.0.0.1`. |
-| `build_port` | `16055` | Available TCP port from 1024 to 65535. Port 18099 is reserved for Ingress. Update the pairing in ESPHome after changing the port. |
+| `listen_lan` | `false` | Listen only on `127.0.0.1`. Enable to listen on all IPv4 interfaces for a trusted LAN client. |
+| `build_port` | `16055` | Available TCP port from 1024 to 65535. Choose a different port if it conflicts with Ingress. Update the pairing in ESPHome after changing the port. |
 | `direct_build_enabled` | `true` | Enable the device list and **New build** in the add-on. **Install** in ESPHome also works when this is off. |
 | `esphome_slug` | `5c53de3b_esphome` | Identifier of the local Device Builder app for device discovery and direct builds. |
 | `runner_start_timeout_minutes` | `10` | Wait 1–30 minutes for the runner's public key, including time in GitHub's queue. |
@@ -174,7 +180,7 @@ Only `repository` and `github_token` are required for your first build. Save cha
 - For a long first build, set `build_timeout_minutes: 40`. The bridge allows up to 45 minutes for the transfer and the GitHub job allows 60 minutes including setup and cache saving. The bridge returns the result as soon as it arrives.
 - If the runner runs low on memory, try `compile_process_limit: 1`.
 - For smaller cache transfers, set `cache_mode: tools`. Each run then builds fresh compiler objects.
-- If both apps share the host network and use `127.0.0.1` for pairing, set `listen_lan: false`. If you always install from ESPHome, you can also set `direct_build_enabled: false`.
+- If you always install from ESPHome, you can hide the device list and direct builds with `direct_build_enabled: false`.
 
 ## Troubleshooting
 
@@ -185,7 +191,9 @@ Only `repository` and `github_token` are required for your first build. Save cha
 | No runner key arrives | Open the GitHub run. Check the image, draft release permissions, queue time, and version compatibility. |
 | No compiler output | Allow time for runner setup and cache restore. Check GitHub rate limits and access to GitHub API, upload, and download hosts. |
 | Cache stays empty | Wait for the workflow to finish. Check the YAML path, image, ccache version, and local cache key. |
-| Pairing fails | Check the port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
+| Installation reports an image download error | Check the public release status and GHCR availability. Your private build token is unrelated to installation. |
+| Ingress fails at startup | Check Supervisor access. If the assigned port conflicts with `build_port`, choose a free build port, restart, and update the pairing. |
+| Pairing fails | Check the address, `listen_lan`, port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
 | A draft release remains | Check **Releases** and **Actions**. The bridge retries cleanup of known drafts before the next build. Start a fresh build from ESPHome after a failure. |
 
 ## Protect your device data

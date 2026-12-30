@@ -72,8 +72,8 @@ class Adapter(unittest.TestCase):
         self.assertEqual(Path("bridge/Dockerfile").read_text().splitlines()[0], "FROM " + remote.IMAGE)
         for guide in ("README.md", "bridge/DOCS.md"):
             self.assertIn(f"`{remote.IMAGE}`", Path(guide).read_text())
-        self.assertTrue(app.Bridge({}).listen_lan)
-        self.assertFalse(app.Bridge({"listen_lan":False}).listen_lan)
+        self.assertFalse(app.Bridge({}).listen_lan)
+        self.assertTrue(app.Bridge({"listen_lan":True}).listen_lan)
         self.assertEqual(t.ROOT,app.RECEIVER/".esphome/.remote_builds")
 
 

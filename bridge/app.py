@@ -11,28 +11,28 @@ import socket
 from contextlib import suppress
 from pathlib import Path
 
-from aiohttp import web
+from aiohttp import ClientSession, ClientTimeout, web
 if __package__:
     from . import common as c, transfer as t, cache_keys as keys, repo_template
     from .common import Problem
-    from .dashboard import Dashboard
+    from .dashboard import Dashboard, ingress_port
     from .remote import Remote
     from .history import BuildHistory
     from .cache_overview import CacheOverview
     from .session import BuildSession, Conflict
-    from .settings import Settings, INGRESS_PORT
+    from .settings import Settings
 else:
     import common as c
     import transfer as t
     import cache_keys as keys
     import repo_template
     from common import Problem
-    from dashboard import Dashboard
+    from dashboard import Dashboard, ingress_port
     from remote import Remote
     from history import BuildHistory
     from cache_overview import CacheOverview
     from session import BuildSession, Conflict
-    from settings import Settings, INGRESS_PORT
+    from settings import Settings
 
 RECEIVER = Path("/config/esp-bridge")
 UID = 17055
@@ -287,14 +287,23 @@ class Bridge:
             await self.builds.shutdown()
 
 
+async def dashboard_port(build_port):
+    async with ClientSession(timeout=ClientTimeout(total=10)) as client:
+        port = await ingress_port(client, "self")
+    if port == build_port:
+        raise Problem("The build port conflicts with Ingress. Change build_port and restart the app.")
+    return port
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     os.chmod(DATA, 0o700)
     try:
         bridge = Bridge(json.loads((DATA / "options.json").read_text()))
+        port = asyncio.run(dashboard_port(bridge.settings.build_port))
     except Problem as exc:
-        raise SystemExit(f"Invalid add-on configuration. {exc}") from None
+        raise SystemExit(f"Cannot start ESPHome CI Builder. {exc}") from None
     app = web.Application(client_max_size=1024)
     app.router.add_route("*", "/{tail:.*}", bridge.handle)
     app.cleanup_ctx.append(bridge.lifetime)
-    web.run_app(app, host="172.30.32.1", port=INGRESS_PORT, access_log=None)
+    web.run_app(app, host="172.30.32.1", port=port, access_log=None)

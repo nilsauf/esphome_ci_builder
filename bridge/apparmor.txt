@@ -1,0 +1,43 @@
+#include <tunables/global>
+
+profile esphome_ci_builder flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # Docker init and the Python runtime in the ESPHome image.
+  /sbin/docker-init rix,
+  /usr/local/bin/python3{,.*} rix,
+  /usr/local/bin/esphome{,-device-builder} rix,
+  /usr/local/lib/** mr,
+  /esphome/{,**} r,
+  /app/{,**} r,
+  /etc/{passwd,group,hosts,host.conf,resolv.conf,nsswitch.conf,gai.conf,services} r,
+  /etc/ssl/** r,
+  /usr/share/ca-certificates/** r,
+  /dev/tty rw,
+
+  # Start and stop the receiver under its own user and group.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  signal (send) set=(term,kill,int,hup,cont,chld),
+  signal (receive),
+
+  # Ingress, Supervisor, GitHub, DNS, Device Builder, and local IPC.
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  network unix stream,
+  /run/esp-compile.sock rw,
+
+  # Persistent state, atomic pairing, and temporary build files.
+  /data/{,**} rwk,
+  link /data/identity.json -> /data/identity.tmp,
+  /config/ r,
+  /config/esp-bridge/{,**} rwk,
+  /tmp/{,**} rwk,
+}

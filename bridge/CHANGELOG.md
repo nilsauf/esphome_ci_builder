@@ -1,5 +1,11 @@
 # ESPHome CI Builder changelog
 
+## 0.11.0
+
+- **Check your pairing before updating.** The receiver now listens on `127.0.0.1` by default. Existing explicit settings still apply. If Device Builder uses the host's LAN address, check `listen_lan` before restarting. Enable it only on a trusted network.
+- Home Assistant assigns a free Ingress port at startup. The receiver still uses the configured build port.
+- Added an AppArmor profile and marked the app experimental pending a complete Home Assistant OS build test.
+
 ## 0.10.5
 
 - Home Assistant now downloads a prebuilt image for amd64 and aarch64. The private template still builds from source for local installations.

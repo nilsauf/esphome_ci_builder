@@ -6,7 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, MagicMock
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from bridge import github_api, app
@@ -57,6 +57,47 @@ class Options(unittest.TestCase):
                 target({**state, **override})
 
 class Api(unittest.IsolatedAsyncioTestCase):
+    async def test_supervisor_assigns_separate_ports(self):
+        with patch.dict(os.environ, SUPERVISOR_TOKEN="supervisor-only"), patch.object(app, "ClientSession") as session:
+            client = session.return_value.__aenter__.return_value = MagicMock()
+            response = client.get.return_value.__aenter__.return_value
+            response.status = 200
+            response.json = AsyncMock(return_value={"data": {"ingress_port": 62481}})
+            self.assertEqual(await app.dashboard_port(16055), 62481)
+            client.get.assert_called_once_with("http://supervisor/addons/self/info",
+                                               headers={"Authorization": "Bearer supervisor-only"},
+                                               allow_redirects=False)
+            with self.assertRaisesRegex(Problem, "conflicts"):
+                await app.dashboard_port(62481)
+            response.json.return_value = {"data": {"ingress_port": 62502}}
+            self.assertEqual(await app.ingress_port(client, "5c53de3b_esphome"), 62502)
+            self.assertEqual(client.get.call_args.args[0], "http://supervisor/addons/5c53de3b_esphome/info")
+
+    async def test_invalid_supervisor_response_never_opens_a_fallback_port(self):
+        client = MagicMock()
+        response = client.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.json = AsyncMock()
+        with patch.dict(os.environ, SUPERVISOR_TOKEN="supervisor-only"):
+            for port in (0, -1, 65536, False, True, None, "62481"):
+                with self.subTest(port=port), self.assertRaises(Problem):
+                    response.json.return_value = {"data": {"ingress_port": port}}
+                    await app.ingress_port(client, "self")
+            response.json.side_effect = ValueError("private response")
+            with self.assertRaises(Problem) as failure:
+                await app.ingress_port(client, "self")
+            self.assertNotIn("private response", str(failure.exception))
+            self.assertNotIn("supervisor-only", str(failure.exception))
+            response.status = 302
+            response.json.reset_mock()
+            with self.assertRaises(Problem):
+                await app.ingress_port(client, "self")
+            response.json.assert_not_called()
+        client.get.reset_mock()
+        with patch.dict(os.environ, SUPERVISOR_TOKEN=""), self.assertRaises(Problem):
+            await app.ingress_port(client, "self")
+        client.get.assert_not_called()
+
     async def test_real_ws_messages(self):
         calls = []
         async def handler(request):

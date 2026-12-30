@@ -11,6 +11,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AppStore(unittest.TestCase):
+    def test_installation_permissions(self):
+        app = ROOT / "bridge"
+        config = yaml.safe_load((app / "config.yaml").read_text())
+        self.assertTrue(config["ingress"] and config["host_network"] and config["hassio_api"])
+        self.assertEqual(config.get("hassio_role", "default"), "default")
+        self.assertFalse(config["options"]["listen_lan"])
+        self.assertTrue(config.get("apparmor", True))
+        for key in ("full_access", "docker_api", "homeassistant_api", "privileged", "ports", "map"):
+            self.assertNotIn(key, config)
+        profile = (app / "apparmor.txt").read_text()
+        self.assertEqual([line.split()[1] for line in profile.splitlines() if line.startswith("profile ")],
+                         [config["slug"]])
+
     def test_latest_release_notes(self):
         app = ROOT / "bridge"
         version = yaml.safe_load((app / "config.yaml").read_text())["version"]

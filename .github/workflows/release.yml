@@ -76,7 +76,21 @@ jobs:
             --label "org.opencontainers.image.version=${{ needs.validate.outputs.version }}" \
             --label "org.opencontainers.image.licenses=GPL-3.0-only" bridge
           test "$(docker image inspect --format '{{.Architecture}}' "$CANDIDATE")" = "${{ matrix.arch }}"
-          docker run --rm --network none --entrypoint python3 "$CANDIDATE" /app/smoke.py
+      - name: Check AppArmor and run the receiver in isolation
+        run: |
+          if ! command -v apparmor_parser >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apparmor
+          fi
+          sudo apparmor_parser -Q -K bridge/apparmor.txt
+          security=()
+          if docker info --format '{{json .SecurityOptions}}' | grep -q 'name=apparmor'; then
+            sudo apparmor_parser -a -K bridge/apparmor.txt
+            security+=(--security-opt apparmor=esphome_ci_builder)
+          else
+            echo "::warning::The runner supports syntax checks only. AppArmor enforcement was not tested."
+          fi
+          docker run --rm --init --network none "${security[@]}" --entrypoint python3 "$CANDIDATE" /app/smoke.py
       - name: Push the tested candidate
         env:
           GH_TOKEN: ${{ github.token }}

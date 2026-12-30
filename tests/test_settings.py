@@ -13,7 +13,7 @@ import yaml
 from bridge import app
 from bridge.common import Problem
 from bridge.github_api import APIError
-from bridge.settings import BuildOptions, Settings, INGRESS_PORT
+from bridge.settings import BuildOptions, Settings
 from test_automation import NAME, STATE
 
 
@@ -39,7 +39,7 @@ class Options(unittest.TestCase):
         defaults.update(defaults.pop("build"))
         self.assertEqual(defaults, CONFIG["options"])
         self.assertEqual(defaults.keys(), CONFIG["schema"].keys())
-        self.assertEqual(INGRESS_PORT, CONFIG["ingress_port"])
+        self.assertEqual(CONFIG["ingress_port"], 0)
         self.assertEqual(Settings.parse(defaults), Settings())
         old = dict(repository="test/esp", github_token="old-token",
                    cache_enabled=False, esphome_slug="dev_builder", listen_lan=False)
@@ -73,7 +73,6 @@ class Options(unittest.TestCase):
 
     def test_bad_values_are_rejected_without_echoing_credentials(self):
         for field, values in {
-            "build_port":[INGRESS_PORT],
             "workflow_file":["", "dir/job.yml", "../job.yml", ".github/workflows/test.yml",
                              "bad.yml?foo", "a%2fb.yml", "job.yml#token", "no", 42, None],
             "esphome_slug":["../slug", "a b", None],

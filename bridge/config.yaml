@@ -1,6 +1,9 @@
 name: ESPHome CI Builder
 slug: esphome_ci_builder
-version: "0.10.5"
+version: "0.11.0"
+stage: experimental
+breaking_versions:
+  - "0.11.0"
 description: "Build ESPHome firmware on GitHub Actions with an encrypted cache for each device."
 url: https://github.com/nilsauf/esphome_ci_builder
 image: ghcr.io/nilsauf/esphome_ci_builder
@@ -10,13 +13,13 @@ arch:
 host_network: true
 hassio_api: true
 ingress: true
-ingress_port: 18099
+ingress_port: 0
 panel_icon: mdi:chip
 options:
   repository: ""
   github_token: ""
   workflow_file: "esphome-remote.yml"
-  listen_lan: true
+  listen_lan: false
   build_port: 16055
   direct_build_enabled: true
   esphome_slug: "5c53de3b_esphome"
