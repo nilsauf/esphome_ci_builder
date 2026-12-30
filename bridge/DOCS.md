@@ -24,6 +24,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 | `.github/workflows/tests.yml` | Automated Python and JavaScript tests on every branch push |
 | `.github/workflows/update-esphome.yml` and `.github/scripts/update_esphome.py` | Daily checks and pull requests for stable ESPHome releases |
 | `.github/dependabot.yml` | Weekly checks for GitHub Actions updates, grouped into one pull request |
+| `.github/actions/build/` | Selects the ESPHome image and runs the build or self-test |
 | `.github/actions/remote/` | Local action with `action.yml`, `main.cjs`, and `cache.cjs` |
 | `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
 | `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
@@ -34,7 +35,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 
 Use a dedicated private repository. Only grant write access to people you trust with your device secrets. Review the files before publishing. Keep device configurations, `secrets.yaml`, Home Assistant data, and tokens out of Git.
 
-**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that all three workflows, the update script, and the local action are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
+**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that all three workflows, the update script, and both local actions are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
 
 **Git and GitHub CLI.** Open a terminal in the extracted folder. Allow GitHub CLI to configure Git access when you sign in.
 

@@ -86,7 +86,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
         self.assertIn('<html lang="en">', home)
         for word in ["AGENTS.md", "LICENSE", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
                      ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
-                     ".github/dependabot.yml", ".github/actions/remote/",
+                     ".github/dependabot.yml", ".github/actions/build/", ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
                      "Contents → Read and write","release_id",
                      "Actions → Read and write","Keep this code private","Check GitHub"]:
@@ -101,7 +101,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
             self.assertIn("GPL-3.0-only", (repo / "README.md").read_text())
             for name in [".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
                          ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
-                         ".github/dependabot.yml", ".github/actions/remote/action.yml",
+                         ".github/dependabot.yml", ".github/actions/build/action.yml",
+                         ".github/actions/remote/action.yml",
                          ".github/actions/remote/main.cjs",".github/actions/remote/cache.cjs",
                          "AGENTS.md", "examples/probe.yaml","bridge/exchange.py","bridge/config.yaml"]:
                 self.assertTrue((repo/name).is_file())

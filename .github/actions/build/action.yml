@@ -1,0 +1,90 @@
+name: ESPHome CI Builder
+description: Compile the device project or run the manual self-test in the private job.
+# The workflow checks out the selected builder revision under builder/.
+# The GitHub event retains the private workflow's dispatch inputs as strings.
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned ESPHome image from the add-on
+      id: image
+      working-directory: builder
+      shell: bash
+      run: |
+        read -r instruction image < bridge/Dockerfile
+        if [[ $instruction != FROM || ! $image =~ ^ghcr\.io/esphome/esphome:[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]; then
+          echo "::error::Expected a pinned ESPHome image on the first line of bridge/Dockerfile."
+          exit 1
+        fi
+        echo "ESP_IMAGE=$image" >> "$GITHUB_ENV"
+    - name: Prepare the image, ccache and cache version
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker pull "$ESP_IMAGE"
+        echo "BASE_ESP_IMAGE=$ESP_IMAGE" >> "$GITHUB_ENV"
+        digest=$(docker image inspect --format '{{.Id}}' "$ESP_IMAGE")
+        if ! docker run --rm --entrypoint ccache "$ESP_IMAGE" --version >/dev/null 2>&1; then
+          docker build --tag esp-ccache:local --build-arg BASE="$ESP_IMAGE" - <<'DOCKER'
+        ARG BASE
+        FROM ${BASE}
+        USER root
+        RUN apt-get update && apt-get install -y --no-install-recommends ccache && rm -rf /var/lib/apt/lists/*
+        DOCKER
+          ESP_IMAGE=esp-ccache:local
+          echo "ESP_IMAGE=$ESP_IMAGE" >> "$GITHUB_ENV"
+        fi
+        version=$(docker run --rm --entrypoint ccache "$ESP_IMAGE" --version | sed -n '1p')
+        scope=$(printf '%s' "$digest/$version/$RUNNER_OS/$RUNNER_ARCH" | sha256sum | cut -d' ' -f1)
+        echo "CACHE_SCOPE=$scope" >> "$GITHUB_ENV"
+        if ! /usr/bin/python3 -c 'import aiohttp, cryptography' || ! command -v zstd; then
+          sudo apt-get update
+          sudo apt-get install -y python3-aiohttp python3-cryptography zstd
+        fi
+    - name: Test file transfers through a GitHub draft release
+      if: github.event.inputs.release_id == ''
+      shell: bash
+      run: /usr/bin/python3 builder/runner.py --api-test
+      env:
+        ESP_API_TOKEN: ${{ github.token }}
+    - name: Build the Home Assistant bridge for amd64 and check dependencies
+      if: github.event.inputs.release_id == ''
+      shell: bash
+      run: |
+        docker build --tag esp-bridge:test builder/bridge
+        docker run --rm --network none --entrypoint sh esp-bridge:test -ec '
+          python3 -c "import app, common"
+        '
+    - name: Test the receiver locally
+      if: github.event.inputs.release_id == ''
+      shell: bash
+      run: docker run --rm --network none --entrypoint python3 esp-bridge:test /app/smoke.py
+    - name: Compile the ESP32 probe without secrets using cold and warm caches
+      if: github.event.inputs.release_id == ''
+      shell: bash
+      working-directory: builder
+      run: /usr/bin/python3 runner.py --benchmark
+    - name: Check out the pinned GitHub cache action
+      if: github.event.inputs.use_cache == 'true' && github.event.inputs.release_id != ''
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: actions/cache
+        ref: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        path: .actions-cache
+        persist-credentials: false
+        sparse-checkout: |
+          dist
+          restore
+          save
+    - name: Verify cache restore and save entry points
+      if: github.event.inputs.use_cache == 'true' && github.event.inputs.release_id != ''
+      shell: bash
+      run: node builder/.github/actions/remote/cache.cjs --check
+    - name: Compile ESPHome firmware and return the encrypted result
+      if: github.event.inputs.release_id != ''
+      uses: ./builder/.github/actions/remote
+      env:
+        ESP_API_TOKEN: ${{ github.token }}
+        RELEASE_ID: ${{ github.event.inputs.release_id }}
+        BUILD_CHANNEL: ${{ github.event.inputs.channel }}
+        BRIDGE_PUBLIC: ${{ github.event.inputs.bridge_public }}
+        USE_CACHE: ${{ github.event.inputs.use_cache }}

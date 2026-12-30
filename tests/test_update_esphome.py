@@ -16,7 +16,8 @@ class ESPHomeUpdate(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name)
+        self.workspace = Path(tmp.name)
+        self.repo = self.workspace / "builder"
         with ZipFile(BytesIO(repo_template.download())) as archive:
             archive.extractall(self.repo)
         self.files = ["bridge/Dockerfile", "bridge/remote.py", "README.md", "bridge/DOCS.md"]
@@ -52,9 +53,15 @@ class ESPHomeUpdate(unittest.TestCase):
 
         workflow = yaml.safe_load((self.repo / ".github/workflows/esphome-remote.yml").read_text())
         steps = workflow["jobs"]["builder"]["steps"]
-        select = next(step for step in steps if step.get("id") == "image")
-        env_file = self.repo / "env"
-        subprocess.run(["bash", "-e", "-c", select["run"]], cwd=self.repo, check=True,
+        checkout = next(step["with"] for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+        self.assertIs(checkout["persist-credentials"], False)
+        self.assertEqual(self.workspace / checkout["path"], self.repo)
+        action = next(step["uses"] for step in steps if step.get("uses", "").startswith("./"))
+        manifest = yaml.safe_load((self.workspace / action / "action.yml").read_text())
+        select = next(step for step in manifest["runs"]["steps"] if step.get("id") == "image")
+        env_file = self.workspace / "env"
+        cwd = self.workspace / select.get("working-directory", ".")
+        subprocess.run(["bash", "-e", "-c", select["run"]], cwd=cwd, check=True,
                        env=dict(os.environ, GITHUB_ENV=str(env_file)))
         self.assertEqual(env_file.read_text(), f"ESP_IMAGE={image}\n")
 

@@ -18,7 +18,7 @@ from bridge import app, common as c, compiler, exchange as x, github_api as gh, 
 from test_bridge import fixture
 
 
-class Sessions(unittest.IsolatedAsyncioTestCase):
+class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -75,6 +75,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         service = web.Application(client_max_size=70*1024*1024)
         service.router.add_route("*", "/{path:.*}", self.github)
         server = await self.enterAsyncContext(TestServer(service))
+        self.api_root = str(server.make_url("/"))
         request = ClientSession._request
 
         async def route(client, method, url, **kwargs):
@@ -134,9 +135,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
                 raise web.HTTPForbidden()
             run = 40 + len(self.inputs)
             if not self.no_runner:
-                self.workers[run] = asyncio.create_task(runner.run_build(
-                    gh.GitHub("test/esp", "workflow"), int(args["release_id"]), args["channel"],
-                    args["bridge_public"], run, self.image, args["use_cache"]))
+                self.workers[run] = asyncio.create_task(self.run_job(run, args))
             self.sent.set()
             return web.json_response({"workflow_run_id": run})
         if route.startswith("actions/runs/"):
@@ -190,6 +189,11 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             return web.Response(status=204)
         return web.json_response(self.releases[number])
 
+    async def run_job(self, run, args):
+        return await runner.run_build(
+            gh.GitHub("test/esp", "workflow"), int(args["release_id"]), args["channel"],
+            args["bridge_public"], run, self.image, args["use_cache"])
+
     async def fake_compile(self, build, path, logs, subdir):
         incoming = build.directory / t.ROOT.relative_to("/config")
         self.assertEqual((incoming/path).read_text(), "test config")
@@ -229,6 +233,8 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(5):
             return await self.workers[max(self.workers)]
 
+
+class Sessions(SimulatedGitHub):
     async def test_health_check_bypasses_the_build_queue(self):
         async with self.bridge.builds.maintenance():
             before = self.bridge.status()

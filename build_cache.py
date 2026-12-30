@@ -177,8 +177,9 @@ def action(mode, prefix, archive):
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     # GitHub keys are immutable. Give each saved archive a fresh suffix.
     key = f"{prefix}{run}-{attempt}-{secrets.token_hex(8)}"
-    proc = subprocess.run([node, ".github/actions/remote/cache.cjs", mode, str(archive),
-                           key, prefix], timeout=480, check=False)
+    script = Path(__file__).resolve().parent / ".github/actions/remote/cache.cjs"
+    proc = subprocess.run([node, script, mode, str(archive), key, prefix],
+                          timeout=480, check=False)
     if proc.returncode:
         raise RuntimeError("Cache action failed")
 
