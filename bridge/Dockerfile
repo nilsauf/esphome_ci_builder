@@ -1,4 +1,4 @@
-FROM ghcr.io/esphome/esphome:2026.12.2
+FROM ghcr.io/esphome/esphome:2026.12.3
 USER root
 HEALTHCHECK NONE
 WORKDIR /app

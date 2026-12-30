@@ -85,7 +85,7 @@ In Home Assistant, open the add-on's **Configuration** tab. Enter your repositor
 
 ## Update ESPHome
 
-Device Builder, the add-on, and the remote build must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.2`. The remote workflow reads the image from `bridge/Dockerfile`. The add-on checks it against `IMAGE` in `bridge/remote.py`.
+Device Builder, the add-on, and the remote build must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.3`. The remote workflow reads the image from `bridge/Dockerfile`. The add-on checks it against `IMAGE` in `bridge/remote.py`.
 
 1. In the repository, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. The updater uses the built-in `GITHUB_TOKEN`. It never approves or merges a pull request.
 2. **Update ESPHome** checks for a newer stable release daily at 05:23 UTC. To check now, select **Actions → Update ESPHome → Run workflow** on the default branch. The workflow opens or refreshes one pull request from `automation/update-esphome` with both image references, both guides, and the refreshed template.
