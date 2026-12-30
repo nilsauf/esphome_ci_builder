@@ -1,7 +1,7 @@
 name: ESPHome CI Builder
 slug: esphome_ci_builder
-version: "0.10.2"
-description: "Compile ESPHome firmware on a remote CI runner with an encrypted build cache."
+version: "0.10.3"
+description: "Build ESPHome firmware on GitHub Actions with an encrypted cache for each device."
 url: https://github.com/nilsauf/esphome_ci_builder
 arch:
   - aarch64

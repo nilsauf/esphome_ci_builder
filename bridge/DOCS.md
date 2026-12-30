@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.10.2
+# ESPHome CI Builder 0.10.3
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
