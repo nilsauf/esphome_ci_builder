@@ -84,8 +84,11 @@ class PinnedSession(BuilderSession):
             elif "run" in step:
                 # The actual fetch must use the official URL. Block all network protocols.
                 env = dict(PATH=os.environ["PATH"], GITHUB_API_URL=self.api_root.rstrip("/"),
+                           GITHUB_REPOSITORY="test/esp", GITHUB_REF_NAME=self.default_branch, GITHUB_SHA=sha,
                            GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
                            GIT_CONFIG_KEY_0=f"url.{self.source.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=SOURCE)
+                for key, value in step.get("env", {}).items():
+                    env[key] = {"${{ github.token }}": "workflow-token"}[value]
                 proc = await asyncio.create_subprocess_exec(
                     step["shell"], "-eo", "pipefail", "-c", step["run"], cwd=workspace, env=env,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)

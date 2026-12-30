@@ -14,11 +14,17 @@ your device secrets. Store the GitHub token only in Home Assistant.
 
 ## Review updates
 
-**Check for builder updates** runs daily or from **Actions**. Review the
-commit comparison and the add-on and ESPHome versions in each proposed
-`builder.lock` change. Coordinate upgrades with Home Assistant and Device
-Builder. The approved builder stays in use until you merge. Repeat the checks
-above after each upgrade and use the probe from the newly approved commit.
+**Check for builder updates** runs daily or from **Actions**. It uses GitHub's
+built-in token to propose a change to `builder.lock`. Reserve the
+`esphome-ci-builder/update` branch for this workflow. Later updates refresh
+the same open pull request. Review the comparison and required add-on and
+ESPHome versions before merging. Your approved builder stays in use until
+you merge. Repeat the checks above with the probe linked in the pull request.
+
+If GitHub denies pull request creation, open **Settings → Actions → General →
+Workflow permissions**, select **Allow GitHub Actions to create and approve
+pull requests**, save, and rerun the check. The updater never approves or
+merges changes. Builds and manual self-tests work with this setting off.
 
 ## Manual workflow changes
 

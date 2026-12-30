@@ -25,8 +25,16 @@ class BuilderTemplate(PinnedSession):
 
         init_repo(self.template)
         commit(self.template, "Publish the selected template")
+        self.pulls = []
+        self.writes = []
+        self.allow_proposals = True
 
     async def github(self, request):
+        if request.path.startswith("/repos/test/esp/pulls"):
+            self.assertEqual(request.headers["Authorization"], "Bearer workflow-token")
+            return await self.pull_request(request)
+        if request.path.startswith("/repos/nilsauf/"):
+            self.assertNotIn("Authorization", request.headers)
         if request.path == "/repos/nilsauf/esphome_ci_builder_template/contents/builder.lock":
             self.assertEqual(request.method, "GET")
             self.assertEqual(request.query["ref"], "main")
@@ -47,23 +55,47 @@ class BuilderTemplate(PinnedSession):
             return web.json_response({"status": status, "commits": [{"sha": head}]})
         return await super().github(request)
 
+    async def pull_request(self, request):
+        if request.method == "GET":
+            query = request.query
+            return web.json_response([pr for pr in self.pulls if pr["state"] == query["state"]
+                                      and pr["base"]["ref"] == query["base"]
+                                      and "test:" + pr["head"]["ref"] == query["head"]])
+        body = await request.json()
+        self.writes.append(request.method)
+        if request.method == "POST":
+            if not self.allow_proposals:
+                raise web.HTTPForbidden(text="sensitive API response")
+            pr = dict(number=len(self.pulls) + 1, state="open", user={"login": self.user},
+                      base={"ref": body.pop("base")},
+                      head={"ref": body.pop("head"), "repo": {"full_name": "test/esp"}})
+            self.pulls.append(pr)
+        else:
+            self.assertEqual(request.method, "PATCH")
+            pr = self.pulls[int(request.path.split("/")[-1]) - 1]
+        self.assertEqual(set(body), {"body", "title"})
+        pr.update(body)
+        return web.json_response(pr)
+
     def publish(self, revision):
         destination = self.root / revision
         self.render(revision, destination)
         shutil.copytree(destination, self.template, dirs_exist_ok=True)
         commit(self.template, "Refresh the official template")
 
-    async def check(self):
-        sha = git(self.private, "rev-parse", self.default_branch)
+    async def check(self, sha=None):
+        sha = sha or git(self.private, "rev-parse", self.default_branch)
         workflow = git(self.private, "show", f"{sha}:.github/workflows/update-builder.yml")
         document = yaml.safe_load(workflow)
         triggers = document.get("on", document.get(True))
         self.assertEqual(set(triggers), {"schedule", "workflow_dispatch"})
         self.assertRegex(triggers["schedule"][0]["cron"], r"^\d+ \d+ \* \* \*$")
+        self.assertEqual(document["jobs"]["update"]["permissions"],
+                         {"contents": "write", "pull-requests": "write"})
         with TemporaryDirectory(dir=self.root) as tmp:
             return await self.run_steps(document["jobs"]["update"], sha, Path(tmp) / "workspace")
 
-    async def test_first_build_in_an_independent_copy(self):
+    async def test_build_and_review_updates_in_an_independent_copy(self):
         self.assertCountEqual(git(self.private, "ls-files").splitlines(), [
             ".github/workflows/esphome-remote.yml", ".github/workflows/update-builder.yml",
             "builder.lock", "README.md", "LICENSE",
@@ -75,13 +107,120 @@ class BuilderTemplate(PinnedSession):
         await self.build_at(self.initial)
 
         self.assertIn("up to date", await self.check())
+        self.assertFalse(self.pulls)
         self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
 
-        (self.source / ".github/scripts/update_builder.py").write_text("raise SystemExit('Unapproved updater')")
+        updater = self.source / ".github/scripts/update_builder.py"
+        original = updater.read_text()
+        updater.write_text("raise SystemExit('Unapproved updater')")
         newer = commit(self.source, "Change the updater")
         self.publish(newer)
         self.assertIn(newer, await self.check())
         self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
+        proposal, = self.pulls
+        branch = proposal["head"]["ref"]
+        self.assertEqual(proposal["base"]["ref"], "main")
+        self.assertEqual(git(self.private, "diff", "--name-only", f"main...{branch}"), "builder.lock")
+        self.assertEqual(git(self.private, "show", f"{branch}:builder.lock"),
+                         git(self.template, "show", "main:builder.lock"))
+        for expected in [f"{self.initial[:12]} → {newer[:12]}", f"/compare/{self.initial}...{newer}",
+                         "0.11.1", "2026.12.3",
+                         f"/blob/{newer}/examples/probe.yaml", "self-test", "Manual download"]:
+            self.assertIn(expected, proposal["body"])
+        pending = git(self.private, "rev-parse", branch)
+        await self.check()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(git(self.private, "rev-parse", branch), pending)
+
+        updater.write_text(original)
+        latest = commit(self.source, "Restore updater")
+        self.publish(latest)
+        await self.check()
+        self.assertEqual(self.pulls, [proposal])
+        self.assertIn(f"/compare/{self.initial}...{latest}", proposal["body"])
+        self.assertIn(f"/blob/{latest}/examples/probe.yaml", proposal["body"])
+        self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
+        await self.build_at(self.initial)
+
+        # A squash merge leaves the old proposal branch outside main's history.
+        git(self.private, "merge", "--squash", branch)
+        commit(self.private, "Approve the proposed builder")
+        proposal["state"] = "closed"
+        await self.build_at(latest)
+        self.assertIn("up to date", await self.check())
+        self.assertEqual(len(self.writes), 2)
+
+        (self.private / "README.md").write_text("Owner's notes")
+        base = commit(self.private, "Add local instructions")
+        (self.source / "LICENSE").write_text("next")
+        following = commit(self.source, "Next compatible builder")
+        self.publish(following)
+        await self.check()
+        self.assertEqual(len(self.pulls), 2)
+        self.assertIn(f"/compare/{latest}...{following}", self.pulls[-1]["body"])
+        self.assertEqual(git(self.private, "rev-parse", "main"), base)
+        self.assertEqual(git(self.private, "diff", "--name-only", "main", branch), "builder.lock")
+
+    async def test_update_does_not_replace_unrelated_work_or_write_to_a_default_branch(self):
+        self.default_branch = "home/lab"
+        git(self.private, "branch", "-m", self.default_branch)
+        first = git(self.source, "rev-parse", "main")
+        self.publish(first)
+        (self.private / "README.md").write_text("Owner's notes")
+        base = commit(self.private, "The default branch advanced while the check was queued")
+        with self.assertRaises(subprocess.CalledProcessError):
+            await self.check(self.approved)
+        self.assertFalse(self.writes)
+        await self.check()
+        proposal, = self.pulls
+        self.assertEqual(proposal["base"]["ref"], self.default_branch)
+        branch = proposal["head"]["ref"]
+        git(self.private, "switch", "-q", branch)
+        (self.private / "README.md").write_text("Unrelated edits")
+        changed = commit(self.private, "Work in progress")
+        git(self.private, "switch", "-q", self.default_branch)
+        (self.source / "LICENSE").write_text("next")
+        self.publish(commit(self.source, "Next compatible builder"))
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            await self.check()
+        self.assertIn(b"unexpected", failed.exception.output)
+        self.assertEqual(git(self.private, "rev-parse", self.default_branch), base)
+        self.assertEqual(git(self.private, "rev-parse", branch), changed)
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_default_branch_named_like_a_proposal_is_protected(self):
+        self.publish(git(self.source, "rev-parse", "main"))
+        await self.check()
+        self.default_branch = self.pulls[0]["head"]["ref"]
+        git(self.private, "switch", "-q", self.default_branch)
+        base = git(self.private, "rev-parse", "HEAD")
+        (self.source / "LICENSE").write_text("next")
+        self.publish(commit(self.source, "Next compatible builder"))
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            await self.check()
+        self.assertIn(b"default branch", failed.exception.output)
+        self.assertEqual(git(self.private, "rev-parse", self.default_branch), base)
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_disabled_proposals_do_not_block_builds_or_the_manual_self_test(self):
+        self.publish(git(self.source, "rev-parse", "main"))
+        self.allow_proposals = False
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            await self.check()
+        log = failed.exception.output.decode()
+        self.assertIn("Settings → Actions → General → Workflow permissions", log)
+        self.assertIn("Allow GitHub Actions to create and approve pull requests", log)
+        self.assertNotIn("sensitive API response", log)
+        self.assertNotIn("workflow-token", log)
+        self.assertFalse(self.pulls)
+        self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
+        await self.build_at(self.initial)
+        self.redirects = 0
+        await self.run_self_test((self.private / ".github/workflows/esphome-remote.yml").read_text())
+
+        self.allow_proposals = True
+        await self.check()
+        self.assertEqual(len(self.pulls), 1)
 
     async def test_invalid_or_unavailable_candidate_leaves_the_approved_builder_usable(self):
         path = self.template / "builder.lock"
@@ -100,6 +239,7 @@ class BuilderTemplate(PinnedSession):
                     await self.check()
                 self.assertIn(reason, failed.exception.output.decode())
                 self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
+                self.assertFalse(self.writes)
         await self.build_at(self.initial)
 
     async def test_manual_workflow_upgrade_has_instructions_instead_of_an_update(self):
@@ -114,6 +254,7 @@ class BuilderTemplate(PinnedSession):
         self.assertIn("update-builder.yml", log)
         self.assertIn("https://github.com/nilsauf/esphome_ci_builder_template#manual-workflow-changes", log)
         self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
+        self.assertFalse(self.writes)
 
     async def test_stale_template_cannot_downgrade_the_approved_builder(self):
         path = self.private / "builder.lock"
@@ -124,3 +265,16 @@ class BuilderTemplate(PinnedSession):
             await self.check()
         self.assertIn(b"does not identify a newer builder", failed.exception.output)
         self.assertEqual(git(self.private, "rev-parse", "main"), approved)
+
+    async def test_stale_template_cannot_downgrade_a_pending_proposal(self):
+        older = git(self.source, "rev-parse", "main")
+        (self.source / "LICENSE").write_text("newer")
+        self.publish(commit(self.source, "Newer compatible builder"))
+        await self.check()
+        branch = self.pulls[0]["head"]["ref"]
+        pending = git(self.private, "rev-parse", branch)
+        self.publish(older)
+        with self.assertRaises(subprocess.CalledProcessError):
+            await self.check()
+        self.assertEqual(git(self.private, "rev-parse", branch), pending)
+        self.assertEqual(len(self.writes), 1)
