@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AppStore(unittest.TestCase):
+    def test_latest_release_notes(self):
+        app = ROOT / "bridge"
+        version = yaml.safe_load((app / "config.yaml").read_text())["version"]
+        notes = (app / "CHANGELOG.md").read_text().split("\n## ")[1]
+        self.assertEqual(notes.splitlines()[0], version)
+        self.assertIn("\n- ", notes)
+
     def test_store_listing(self):
         app = ROOT / "bridge"
         intro = (app / "README.md").read_text()

@@ -78,7 +78,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
         docs = (ROOT / "bridge/DOCS.md").read_text()
         self.assertIn('href=".'+URL+'"',home)
         self.assertIn('<html lang="en">', home)
-        for word in ["AGENTS.md", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
+        for word in ["AGENTS.md", "LICENSE", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
                      ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
                      ".github/dependabot.yml", ".github/actions/remote/",
                      "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
@@ -91,6 +91,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
             repo = Path(tmp).resolve()
             with ZipFile(BytesIO(payload)) as archive:
                 archive.extractall(repo)
+            self.assertEqual((repo / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+            self.assertIn("GPL-3.0-only", (repo / "README.md").read_text())
             for name in [".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
                          ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
                          ".github/dependabot.yml", ".github/actions/remote/action.yml",

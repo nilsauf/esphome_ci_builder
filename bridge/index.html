@@ -127,7 +127,7 @@
 <li><code>runner.py</code> and <code>build_cache.py</code> manage builds and caching.</li>
 <li><code>bridge/</code> contains the add-on and <code>repo-assets.zip</code>. Keep this inner archive intact.</li>
 <li><code>examples/</code> contains <code>probe.yaml</code>.</li>
-<li><code>tests/</code>, <code>README.md</code>, <code>AGENTS.md</code>, and <code>.gitignore</code> complete the template.</li>
+<li><code>tests/</code>, <code>README.md</code>, <code>AGENTS.md</code>, <code>LICENSE</code>, and <code>.gitignore</code> complete the template.</li>
 </ul>
 </details>
 </li>
@@ -137,7 +137,7 @@
 <details class="more"><summary>Alternative using Git and GitHub CLI</summary>
 <p>Open a terminal in the extracted folder. Run <code>gh auth login --scopes workflow</code> and allow GitHub CLI to configure Git access. Review <code>git status</code> before committing.</p>
 <pre id="gitCommands">git init -b main
-git add .github .gitignore AGENTS.md README.md runner.py build_cache.py bridge examples tests
+git add .github .gitignore AGENTS.md LICENSE README.md runner.py build_cache.py bridge examples tests
 git status --short</pre>
 <pre id="publishCommands">git commit -m "Set up ESPHome CI Builder"
 gh repo create esphome-build --private --source=. --remote=origin --push</pre>
@@ -213,7 +213,7 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
 <div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome CI Builder · 0.10.3 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
+<footer>ESPHome CI Builder · 0.10.4 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

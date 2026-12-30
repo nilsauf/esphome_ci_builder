@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.10.3
+# ESPHome CI Builder 0.10.4
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -45,7 +45,7 @@ The folder containing `runner.py` is the repository root. Include hidden files w
 | `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
 | `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
 | `examples/probe.yaml` | ESP32 test project without device credentials |
-| `tests/`, `README.md`, `AGENTS.md`, and `.gitignore` | Tests, documentation, contributor instructions, and Git exclusions |
+| `tests/`, `README.md`, `AGENTS.md`, `LICENSE`, and `.gitignore` | Tests, documentation, contributor instructions, the project license, and Git exclusions |
 
 ### 2. Create a private GitHub repository
 
@@ -58,7 +58,7 @@ Use a dedicated private repository. Only grant write access to people you trust 
 ```sh
 gh auth login --scopes workflow
 git init -b main
-git add .github .gitignore AGENTS.md README.md runner.py build_cache.py bridge examples tests
+git add .github .gitignore AGENTS.md LICENSE README.md runner.py build_cache.py bridge examples tests
 git status --short
 ```
 
@@ -261,6 +261,12 @@ To compare cold and warm runs, wait for the first workflow's cache upload to com
 | Cache stays empty | Wait for the workflow to finish. Check the YAML path, image, ccache version, and local cache key. |
 | Pairing fails | Check the port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
 | A draft release remains | Check **Releases** and **Actions**. The bridge retries cleanup of known drafts before the next build. Start a fresh build from ESPHome after a failure. |
+
+## License and support
+
+Copyright © 2026 ESPHome CI Builder contributors. The project's own code and build repository template are licensed under the [GNU General Public License, version 3 only](https://github.com/nilsauf/esphome_ci_builder/blob/main/LICENSE) (`GPL-3.0-only`). The template includes the full text in `LICENSE`. Third-party components retain their own licenses.
+
+See the [changelog](https://github.com/nilsauf/esphome_ci_builder/blob/main/bridge/CHANGELOG.md) for updates. [Report an issue](https://github.com/nilsauf/esphome_ci_builder/issues) with your app and ESPHome versions. Remove secrets, device files, and private log content before posting.
 
 ## Development
 

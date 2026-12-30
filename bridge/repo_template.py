@@ -16,7 +16,7 @@ PROJECT = (
     ".github/actions/remote/action.yml",
     ".github/actions/remote/main.cjs",
     ".github/actions/remote/cache.cjs",
-    ".gitignore", "runner.py", "build_cache.py", "README.md", "AGENTS.md",
+    ".gitignore", "runner.py", "build_cache.py", "README.md", "AGENTS.md", "LICENSE",
     "examples/probe.yaml",
     "tests/cache_action.cjs", "tests/cache_keys.json", "tests/ui.cjs", "tests/test_adapter.py",
     "tests/test_automation.py", "tests/test_bridge.py", "tests/test_cache.py", "tests/test_monitor.py",
