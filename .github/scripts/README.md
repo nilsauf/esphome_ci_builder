@@ -108,3 +108,38 @@ published add-on includes experimental prereleases and excludes drafts.
 After resolving a failure, run **Actions → Publish builder template → Run
 workflow** on `main`. This retries publication independently of the add-on
 image and GitHub release.
+
+## Verify the rollout on GitHub
+
+Complete these checks before switching the dashboard and setup guides. Record
+the date, versions, run IDs, builder revisions, pull request number, and each
+result or blocker in private rollout notes. Keep offline and Home Assistant
+results separate. Omit tokens, device projects, and log contents.
+
+1. Require `status: selected` from the preview. Confirm the official repository
+   is public with **Template repository** enabled. Compare all five files on
+   `main` with the rendered preview. Check the publisher token's repository
+   selection in GitHub settings. It must cover only the public template.
+2. While signed in, open the [repository form](https://github.com/new?template_owner=nilsauf&template_name=esphome_ci_builder_template&name=esphome-build&visibility=private).
+   Verify `nilsauf/esphome_ci_builder_template`, the suggested `esphome-build`
+   name, editable owner and name, and **Private**. Create a fresh private copy
+   and confirm the same five files. Open the [token form](https://github.com/settings/personal-access-tokens/new?name=ESPHome+CI+Builder&actions=write&contents=write).
+   Verify **Actions** and **Contents** both show **Read and write**. Select
+   only the test repository. The self-test needs no personal token.
+3. In the copy, run **Actions → ESPHome Remote Build → Run workflow** on the
+   default branch with all defaults. This uses runner minutes. Verify encrypted
+   transfer, draft release deletion, the isolated receiver test, and cold and
+   warm probe compilations.
+4. Confirm the test repository allows GitHub Actions to create pull requests
+   as described in its README. After the template publishes a new compatible
+   revision, run **Check for builder updates** twice on the private default
+   branch. Expect one open pull request changing only `builder.lock`. Review
+   the comparison and required versions. Repeat the self-test while review
+   is pending. Expect the original revision.
+5. Have the owner merge the pull request. Start a fresh self-test and expect
+   the proposed revision. Repeat the update check and confirm it finds no update.
+
+For each self-test, open `builder.lock` at the private commit linked from the
+run. Compare its full `revision` with the expected public builder commit.
+Require **Fetch the approved builder** to pass. That step checks the detached
+builder's full `HEAD` against the lock from that run.
