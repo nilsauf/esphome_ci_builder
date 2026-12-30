@@ -144,27 +144,26 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 </details>
 <p class="notice">Upload only the template. Keep device files, <code>secrets.yaml</code> and credentials out of Git.</p>
 </li>
-<li><h3>Test the workflow</h3>
-<p>In your private repository, open <b>Actions → ESPHome Remote Build → Run workflow</b>. Select the default branch. Leave all three text fields empty, including <code>release_id</code>. Keep the 45-minute timeout. The self-test uploads encrypted sample data to a draft release, reads it back and deletes the draft. It builds the add-on and compiles the ESP32 probe twice. This uses runner minutes.</p>
-<p>If the workflow is missing, check that Actions is enabled and <code>.github/workflows/</code> is in the repository root. GitHub needs the extracted files.</p>
-<p>For daily ESPHome update pull requests, enable <b>Allow GitHub Actions to create and approve pull requests</b> under <b>Settings → Actions → General → Workflow permissions</b>. Review the tests and wait for matching releases before merging. Update Device Builder and the add-on together. Rebuild the add-on only for a local installation.</p>
-<a id="workflowLink" hidden target="_blank" rel="noreferrer">Open workflow ↗</a>
-</li>
 <li><h3>Configure GitHub access</h3>
 <p>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained GitHub token ↗</a> for this private repository only. Select <b>Actions → Read and write</b> and <b>Contents → Read and write</b>. Only the add-on needs this token.</p>
 <p>The bridge creates a draft release for each build. It encrypts the project, log batches and firmware in transit and deletes the draft after the build. The workflow needs permission to write releases using its built-in <code>GITHUB_TOKEN</code>.</p>
 <a id="releasesLink" hidden target="_blank" rel="noreferrer">Open releases ↗</a>
 </li>
-<li><h3>Connect the add-on</h3>
+<li><h3>Connect the add-on and check access</h3>
 <p>In Home Assistant, open <b>Configuration</b> and enter these values.</p>
 <ul class="files">
 <li><code>repository</code> is the URL of your private repository, such as <code>https://github.com/YOUR-USERNAME/esphome-build</code></li>
 <li><code>github_token</code> is your GitHub token</li>
 </ul>
-<p>If you rename the workflow file, update <code>workflow_file</code>. When both apps share the host network, pair with <code>127.0.0.1</code> and the configured build port (default <code>16055</code>). Only enable <code>listen_lan</code> for a trusted client that needs the host's LAN address.</p>
-<p>Save the settings, restart the add-on and select <b>Check GitHub</b>. This checks read access to the private repository and the active workflow. Pair the server in ESPHome and test <b>Install → Manual download</b> with <code>examples/probe.yaml</code>.</p>
-<p>Do not flash the probe. If the pairing window has closed, restart the unpaired add-on.</p>
+<p>If you renamed the workflow file, enter its filename in <code>workflow_file</code>. Save, restart the add-on, and select <b>Settings → Check GitHub</b>.</p>
+<p>This read-only check verifies repository privacy, the default branch, the active workflow, and access to releases. The first remote build tests the add-on token’s write access.</p>
 <a href="#action" id="toStatus">Go to Check GitHub ↓</a>
+</li>
+<li><h3>Run the manual self-test</h3>
+<p>After the check passes, select <b>Open workflow</b> under <b>Connection</b> and follow the instructions there. Only confirming <b>Run workflow</b> starts the self-test. It uses runner minutes to verify encrypted transfers, test the receiver in isolation, and compile the ESP32 probe twice with cold and warm caches.</p>
+<p>Then pair Device Builder with the add-on. When both apps share the host network, use <code>127.0.0.1</code> and the configured build port (default <code>16055</code>). Only enable <code>listen_lan</code> for a trusted client that needs the host’s LAN address. If the pairing window has closed, restart the unpaired add-on.</p>
+<p>Try <b>Install → Manual download</b> with <code>examples/probe.yaml</code>. <b>Do not flash the probe.</b></p>
+<p>For daily ESPHome update pull requests, enable <b>Allow GitHub Actions to create and approve pull requests</b> under <b>Settings → Actions → General → Workflow permissions</b>. Review the tests and wait for matching releases before merging. Update Device Builder and the add-on together. Rebuild the add-on only for a local installation.</p>
 </li>
 </ol>
 </details>
@@ -188,6 +187,8 @@ gh repo create esphome-build --private --source=. --remote=origin --push</pre>
 <dl><dt>Repository</dt><dd id="repoName">–</dd><dt>Receiver</dt><dd id="serverState">–</dd><dt>Port</dt><dd id="port">–</dd><dt>Available on LAN</dt><dd id="lan">–</dd><dt>Pairing</dt><dd id="pairing">–</dd></dl>
 <div id="action" class="actions"><button id="check" disabled>Check GitHub</button><button id="reset" class="danger" hidden>Remove pairing</button></div>
 <p role="status" id="checkResult"></p>
+<a id="workflowLink" hidden target="_blank" rel="noopener noreferrer">Open workflow ↗</a>
+<p id="selfTest" hidden>The manual self-test uses the workflow’s built-in <code>GITHUB_TOKEN</code> and consumes runner minutes. To start it, select <b>Run workflow</b>, choose the default branch, leave <code>release_id</code>, <code>channel</code>, and <code>bridge_public</code> empty, and keep the 45-minute timeout. Then select <b>Run workflow</b> to confirm.</p>
 <small>Removing the pairing also deletes the local cache master key. Build history stays intact.</small></article>
 </div>
 </section>

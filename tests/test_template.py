@@ -82,6 +82,12 @@ class Template(unittest.IsolatedAsyncioTestCase):
     async def test_guide_and_real_repo_layout(self):
         home = (await app.Bridge({}).handle(request("/"))).text
         docs = (ROOT / "bridge/DOCS.md").read_text()
+        for guide in (home, docs, (ROOT / "README.md").read_text()):
+            after_check = guide.split("Check GitHub", 1)[1]
+            self.assertRegex(after_check, "first remote build.*add-on token.*write access")
+            for step in ("Open workflow", "Run workflow", "default branch", "release_id", "channel",
+                         "bridge_public", "45-minute", "GITHUB_TOKEN", "runner minutes"):
+                self.assertIn(step, after_check)
         self.assertIn('href=".'+URL+'"',home)
         self.assertIn('<html lang="en">', home)
         for word in ["AGENTS.md", "LICENSE", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",

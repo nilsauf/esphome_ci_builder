@@ -51,6 +51,7 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         stack.enter_context(patch.object(compiler, "t", wrapper))
         self.bridge = app.Bridge({"repository":"test/esp", "github_token":"local-pat"})
         self.bridge.remote.poll_interval = .025
+        self.github_requests, self.github_responses = [], {}
         self.saved, self.releases, self.files, self.workers = {}, {}, {}, {}
         self.calls, self.warm, self.transfers, self.cancelled, self.inputs = [], [], [], [], []
         self.proceed, self.busy, self.sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -122,6 +123,9 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(path.startswith(base))
         route = path[len(base):].strip("/")
         method = request.method
+        self.github_requests.append((method, request.path_qs))
+        if route in self.github_responses:
+            return self.github_responses[route]
         if not route:
             return web.json_response({"private": True, "default_branch":"main"})
         if route == "actions/workflows/esphome-remote.yml/dispatches":
@@ -235,6 +239,69 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await asyncio.wait_for(healthcheck.healthy(), 2))
             self.assertEqual(self.bridge.status(), before)
         self.assertFalse(self.inputs)
+
+    async def test_check_github_after_restart_is_read_only(self):
+        req = SimpleNamespace(remote="172.30.32.2", method="GET", path="/status", headers={})
+        blank = json.loads((await app.Bridge({}).handle(req)).text)
+        self.assertFalse(blank["repo"])
+        self.bridge = app.Bridge(dict(repository="https://github.com/test/esp",
+                                      github_token="local-pat", workflow_file="team-build.yaml"))
+        status = json.loads((await self.bridge.handle(req)).text)
+        self.assertEqual(status["repo"], "test/esp")
+        self.assertEqual(status["settings"]["workflow_file"], "team-build.yaml")
+        self.assertNotIn("local-pat", json.dumps(status))
+        req.method, req.path = "POST", "/check"
+        req.headers["X-Bridge-CSRF"] = blank["csrf"]
+        with self.assertRaises(web.HTTPForbidden):
+            await self.bridge.handle(req)
+        self.assertFalse(self.github_requests)
+
+        self.github_responses = {
+            "": web.json_response({"private": True, "default_branch": "stable"}),
+            "actions/workflows/team-build.yaml": web.json_response({"state": "active"}),
+            "releases": web.json_response([]),
+        }
+        req.headers["X-Bridge-CSRF"] = status["csrf"]
+        result = await self.bridge.handle(req)
+        self.assertNotIn("local-pat", result.text)
+        message = json.loads(result.text)["message"]
+        self.assertIn("stable", message)
+        self.assertIn("write access", message)
+        self.assertCountEqual(self.github_requests, [
+            ("GET", "/api.github.com/repos/test/esp"),
+            ("GET", "/api.github.com/repos/test/esp/actions/workflows/team-build.yaml"),
+            ("GET", "/api.github.com/repos/test/esp/releases?per_page=1"),
+        ])
+
+    async def test_check_github_explains_access_problems(self):
+        req = SimpleNamespace(remote="172.30.32.2", method="POST", path="/check",
+                              headers={"X-Bridge-CSRF": self.bridge.csrf})
+        workflow = "actions/workflows/esphome-remote.yml"
+        denied = {"message": "local-pat"}
+        for route, status, body, guidance in [
+            ("", 401, denied, ("repository URL", "token")),
+            ("", 200, {"private": False, "default_branch": "stable"}, ("private",)),
+            ("", 200, {"private": True}, ("default branch",)),
+            ("", 200, {"private": True, "default_branch": "  "}, ("default branch",)),
+            (workflow, 404, denied, (".github/workflows/esphome-remote.yml", "stable", "Actions")),
+            (workflow, 200, {"state": "disabled_manually"}, ("Enable", "esphome-remote.yml")),
+            ("releases", 403, denied, ("releases", "Contents")),
+            ("releases", 200, denied, ("releases",)),
+        ]:
+            with self.subTest(route=route, status=status, guidance=guidance):
+                self.github_responses = {
+                    "": web.json_response({"private": True, "default_branch": "stable"}),
+                    workflow: web.json_response({"state": "active"}),
+                    "releases": web.json_response([]),
+                    route: web.json_response(body, status=status),
+                }
+                result = await self.bridge.handle(req)
+                self.assertNotIn("local-pat", result.text)
+                message = json.loads(result.text)["message"]
+                for hint in guidance:
+                    self.assertIn(hint, message)
+                self.assertNotIn("Read access confirmed", message)
+        self.assertTrue(all(method == "GET" for method, _ in self.github_requests))
 
     async def test_live_logs_and_new_runner_per_build(self):
         self.proceed.clear()

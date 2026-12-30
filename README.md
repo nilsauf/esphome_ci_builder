@@ -69,30 +69,32 @@ git commit -m "Set up ESPHome CI Builder"
 gh repo create esphome-build --private --source=. --remote=origin --push
 ```
 
-### 3. Test the workflow
-
 Enable GitHub Actions. Each branch push runs the offline Python, dashboard, and cache action tests under **Actions → Tests**. Tag pushes and branch deletions skip these tests. The test job only needs read access to repository contents. It does not compile firmware or create releases.
 
-The separate **ESPHome Remote Build** workflow requests `contents: write` for its built-in `GITHUB_TOKEN` to manage draft releases. Check that your organization allows this permission. You do not need to configure any Actions secrets.
-
-On the default branch, open **Actions → ESPHome Remote Build → Run workflow**. Leave `release_id`, `channel`, and `bridge_public` empty. Keep the 45-minute timeout. The self-test uses runner minutes and performs three checks.
-
-1. Create a draft release, upload 64 KiB of encrypted random data, check the bot identity on download, verify the data, and delete the draft.
-2. Build the amd64 add-on, start the official ESPHome receiver, and test the pairing banner, CLI forwarding, and firmware delivery with local test data.
-3. Compile `examples/probe.yaml` twice in separate workspaces. The second build restores the encrypted archives from the first. Compare the times in the workflow log.
-
-This checks the workflow token. Test the add-on token, pairing, and cache reuse across separate workflow runs after setup. If you can't find the workflow, check the default branch for `.github/workflows/esphome-remote.yml`. GitHub needs the extracted files at the repository root.
-
-### 4. Configure GitHub access
+### 3. Configure GitHub access
 
 Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for this private repository only. Give it a limited lifetime and store it in the add-on.
 
 - **Actions → Read and write** lets the bridge start, monitor, and cancel workflow runs and delete caches.
 - **Contents → Read and write** lets it manage draft releases and their assets. This permission also gives the token write access to repository contents.
 
-### 5. Connect the add-on
+### 4. Connect the add-on and check access
 
-In Home Assistant, open the add-on's **Configuration** tab. Enter your repository URL in `repository` and the token in `github_token`. Save, restart the add-on, then open **Settings → Check GitHub** in the dashboard. This verifies read access to the private repository and the active workflow. The first build tests write access.
+In Home Assistant, open the add-on's **Configuration** tab. Enter your repository URL in `repository` and the token in `github_token`. If you renamed the workflow, set `workflow_file` to its filename without the path. Save and restart the add-on.
+
+In the dashboard, select **Settings → Check GitHub**. This read-only check verifies repository privacy, reports the default branch, and confirms the configured workflow is active and the add-on can read releases. The first remote build tests the add-on token’s write access.
+
+If GitHub cannot find the workflow, check that Actions is enabled and that the configured file is under `.github/workflows/` on the default branch. For access errors, verify the repository URL, token expiration, repository selection, and both permissions above.
+
+### 5. Run the manual self-test
+
+After the check passes, select **Open workflow** under **Connection**. Opening the link and checking access do not start a CI job. The self-test consumes runner minutes and uses the workflow’s built-in `GITHUB_TOKEN`. Check that your organization allows `contents: write` for this token to manage draft releases. You do not need to configure any Actions secrets.
+
+Select **Run workflow** and choose the default branch reported by the check. Leave all three text inputs (`release_id`, `channel`, and `bridge_public`) empty. Keep the 45-minute timeout. Select **Run workflow** again to start these checks.
+
+1. Create a draft release, upload 64 KiB of encrypted random data, check the bot identity on download, verify the data, and delete the draft.
+2. Build the amd64 add-on, start the official ESPHome receiver, and test the pairing banner, CLI forwarding, and firmware delivery with local test data.
+3. Compile `examples/probe.yaml` twice in separate workspaces. The second build restores the encrypted archives from the first. Compare the times in the workflow log.
 
 ## Network access and upgrades
 

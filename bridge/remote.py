@@ -48,17 +48,33 @@ class Remote:
         meta = await self.github("GET", "")
         if meta.get("private") is not True:
             raise Problem("Use a private GitHub repository.")
-        if not meta.get("default_branch"):
-            raise Problem("GitHub did not report a default branch.")
-        return meta["default_branch"]
+        branch = meta.get("default_branch")
+        if not isinstance(branch, str) or not branch.strip():
+            raise Problem("GitHub did not report a default branch. Push the workflow files and set a default branch.")
+        return branch
 
     async def check(self):
-        await self.branch()
-        workflow = await self.github("GET", self.workflow)
+        try:
+            branch = await self.branch()
+        except APIError as exc:
+            raise Problem(f"GitHub HTTP {exc.status}. Check the repository URL and make sure the "
+                          "add-on token is valid for this repository.") from exc
+        try:
+            workflow = await self.github("GET", self.workflow)
+        except APIError as exc:
+            raise Problem(f"GitHub HTTP {exc.status}. Check .github/{self.workflow} on {branch}, "
+                          "the workflow_file setting, and the add-on token’s Actions permission.") from exc
         if workflow.get("state") != "active":
-            return "Workflow disabled"
-        await self.api.api("GET", "releases?per_page=1")
-        return "Private repository and active workflow found. The first build will test write access."
+            raise Problem(f"Enable .github/{self.workflow} in GitHub Actions and check again.")
+        try:
+            releases = await self.api.api("GET", "releases?per_page=1")
+        except APIError as exc:
+            raise Problem(f"GitHub HTTP {exc.status}. Cannot read releases. Check the add-on token’s "
+                          "Contents permission for this repository.") from exc
+        if not isinstance(releases, list):
+            raise Problem("GitHub did not return a list of releases. Check GitHub access and try again.")
+        return ("Read access confirmed for the private repository, active workflow, and releases. "
+                f"The default branch is {branch}. The first remote build tests the add-on token’s write access.")
 
     async def dispatch(self, branch, draft, public):
         inputs = {"release_id": str(draft.number), "channel": draft.name,

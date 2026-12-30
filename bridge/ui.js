@@ -347,6 +347,7 @@ function render(s) {
   if (s.repo) el('repo').href='https://github.com/'+s.repo;
   else el('repo').removeAttribute('href');
   setLink('workflowLink',s.repo&&'https://github.com/'+s.repo+'/actions/workflows/'+encodeURIComponent(s.settings.workflow_file));
+  el('selfTest').hidden=!s.repo;
   setLink('releasesLink',s.repo&&'https://github.com/'+s.repo+'/releases');
   if (restarted&&!s.repo) {
     if (page==='home') el('setupHome').append(el('setup'));
