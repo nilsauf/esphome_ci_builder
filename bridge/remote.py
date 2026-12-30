@@ -15,7 +15,7 @@ else:
     from common import LOG_PREFIX, Problem
     from github_api import APIError, Draft, GitHub, positive
 
-IMAGE = "ghcr.io/esphome/esphome:2026.12.2"
+IMAGE = "ghcr.io/esphome/esphome:2026.12.3"
 STATUS_INTERVAL = 20
 
 
