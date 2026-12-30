@@ -6,31 +6,27 @@ import sys
 from textwrap import indent
 
 from builder_lock import parse_lock
-from select_builder import commit_id, constant, source
+from select_builder import BOOTSTRAP, PARSER, README, WORKFLOWS, commit_id, constant, source
 
 
 def render(selection):
     if selection["status"] != "selected":
         raise ValueError("No compatible builder selected.")
     revision = commit_id(selection["revision"], "builder")
-    parser = ".github/scripts/builder_lock.py"
     lock = dict(revision=revision, addon=selection["addon"], esphome=selection["esphome"],
-                workflow=constant(revision, parser, "WORKFLOW_VERSION"))
+                workflow=constant(revision, PARSER, "WORKFLOW_VERSION"))
     content = json.dumps(lock, indent=2) + "\n"
     parse_lock(content)
 
-    def template(name):
-        return source(revision, ".github/template/" + name)
-
-    bootstrap = template("bootstrap.yml").replace(
-        "    # Validate builder.lock", indent(source(revision, parser).rstrip(), "    "))
+    bootstrap = source(revision, BOOTSTRAP).replace(
+        "    # Validate builder.lock", indent(source(revision, PARSER).rstrip(), "    "))
     files = {
         "builder.lock": content,
-        "README.md": template("README.md").replace("@REVISION@", revision),
+        "README.md": source(revision, README).replace("@REVISION@", revision),
         "LICENSE": source(revision, "LICENSE"),
     }
-    for workflow in ("esphome-remote.yml", "update-builder.yml"):
-        files[".github/workflows/" + workflow] = template(workflow).replace(
+    for path, template in WORKFLOWS.items():
+        files[path] = source(revision, template).replace(
             "      # Include the approved builder", indent(bootstrap.rstrip(), "      "))
     return files
 

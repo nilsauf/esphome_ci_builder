@@ -95,10 +95,16 @@ def propose(old, candidate):
         raise SystemExit(f"Review the unexpected pull request from {BRANCH}.")
     pending = None
     if tip:
-        git("fetch", "--depth=2", "--no-tags", "origin", tip)
+        # A proposal adds exactly one lock commit to a default branch ancestor.
+        # After a regular merge even that commit is already on the default branch.
+        sha = os.environ["GITHUB_SHA"]
+        deepen = ["--unshallow"] if git("rev-parse", "--is-shallow-repository") == "true" else []
+        git("fetch", *deepen, "--no-tags", "origin", sha, tip)
         pending = parse_lock(git("show", f"{tip}:builder.lock"))
-        if (git("show", "-s", "--format=%an%n%s", tip) != f"{BOT}\n{title(pending['revision'])}"
-                or git("diff", "--name-only", f"{tip}^", tip) != "builder.lock"):
+        parents = git("show", "-s", "--format=%P", tip).split()
+        if (len(parents) != 1 or git("merge-base", sha, parents[0]) != parents[0]
+                or git("show", "-s", "--format=%an%n%s", tip) != f"{BOT}\n{title(pending['revision'])}"
+                or git("diff", "--name-only", parents[0], tip) != "builder.lock"):
             raise SystemExit(f"Review the unexpected changes to {BRANCH}.")
         if pending["revision"] not in (old, candidate["revision"]):
             require_newer(pending["revision"], candidate["revision"])

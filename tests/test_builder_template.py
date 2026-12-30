@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 from aiohttp import web
 import yaml
 
-from test_pinned import ROOT, PinnedSession, commit, git, init_repo
+from builder_repo import ROOT, commit, git, init_repo
+from test_pinned import PinnedSession
 
 
 class BuilderTemplate(PinnedSession):
@@ -103,7 +104,7 @@ class BuilderTemplate(PinnedSession):
         self.assertEqual((self.private / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
         self.assertIn(f"/blob/{self.initial}/examples/probe.yaml", (self.private / "README.md").read_text())
         self.assertEqual(json.loads((self.private / "builder.lock").read_text()),
-                         dict(revision=self.initial, addon="0.11.1", esphome="2026.12.3", workflow=1))
+                         dict(revision=self.initial, addon=self.addon, esphome=self.esphome, workflow=1))
         await self.build_at(self.initial)
 
         self.assertIn("up to date", await self.check())
@@ -124,7 +125,7 @@ class BuilderTemplate(PinnedSession):
         self.assertEqual(git(self.private, "show", f"{branch}:builder.lock"),
                          git(self.template, "show", "main:builder.lock"))
         for expected in [f"{self.initial[:12]} → {newer[:12]}", f"/compare/{self.initial}...{newer}",
-                         "0.11.1", "2026.12.3",
+                         self.addon, self.esphome,
                          f"/blob/{newer}/examples/probe.yaml", "self-test", "Manual download"]:
             self.assertIn(expected, proposal["body"])
         pending = git(self.private, "rev-parse", branch)
@@ -187,6 +188,36 @@ class BuilderTemplate(PinnedSession):
         self.assertEqual(git(self.private, "rev-parse", self.default_branch), base)
         self.assertEqual(git(self.private, "rev-parse", branch), changed)
         self.assertEqual(len(self.writes), 1)
+
+    async def test_review_includes_the_whole_proposal_and_excludes_later_default_branch_work(self):
+        self.publish(git(self.source, "rev-parse", "main"))
+        await self.check()
+        branch = self.pulls[0]["head"]["ref"]
+        bot = git(self.private, "rev-parse", branch)
+        (self.private / "README.md").write_text("New instructions on main")
+        base = commit(self.private, "Advance main")
+        await self.check()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(git(self.private, "rev-parse", branch), bot)
+
+        git(self.private, "switch", "-q", "-C", branch, self.approved)
+        (self.private / "LICENSE").write_text("Independent work on the proposal branch")
+        commit(self.private, "Owner change")
+        git(self.private, "cherry-pick", bot)
+        rebased = git(self.private, "rev-parse", branch)
+        git(self.private, "switch", "-q", "main")
+        self.pulls.clear()
+        for update in (False, True):
+            with self.subTest(update=update):
+                if update:
+                    (self.source / "LICENSE").write_text("Newer builder")
+                    self.publish(commit(self.source, "Publish another builder"))
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    await self.check()
+                self.assertIn(b"unexpected", failed.exception.output)
+                self.assertEqual(git(self.private, "rev-parse", branch), rebased)
+                self.assertEqual(git(self.private, "rev-parse", "main"), base)
+                self.assertEqual(len(self.writes), 1)
 
     async def test_default_branch_named_like_a_proposal_is_protected(self):
         self.publish(git(self.source, "rev-parse", "main"))

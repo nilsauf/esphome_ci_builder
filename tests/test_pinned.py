@@ -3,35 +3,16 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
-import sys
 from unittest.mock import patch
 
 import yaml
 
 from bridge import app, exchange, remote
+from builder_repo import ROOT, commit, copy_source, git, init_repo, render
 from test_builder import BuilderSession
 
-ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://github.com/nilsauf/esphome_ci_builder.git"
-
-
-def git(repo, *args):
-    return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
-
-
-def init_repo(repo, branch="main"):
-    repo.mkdir(parents=True, exist_ok=True)
-    git(repo, "init", "-q", "-b", branch)
-    git(repo, "config", "user.name", "Tests")
-    git(repo, "config", "user.email", "tests@example.com")
-
-
-def commit(repo, message):
-    git(repo, "add", ".")
-    git(repo, "commit", "-qm", message)
-    return git(repo, "rev-parse", "HEAD")
 
 
 class PinnedSession(BuilderSession):
@@ -42,19 +23,15 @@ class PinnedSession(BuilderSession):
         self.source = self.root / "source"
         self.private = self.root / "private"
         init_repo(self.source)
-        for folder in (".github", "bridge"):
-            shutil.copytree(ROOT / folder, self.source / folder, ignore=shutil.ignore_patterns("__pycache__"))
-        (self.source / "examples").mkdir()
-        for filename in ("runner.py", "build_cache.py", "examples/probe.yaml", "LICENSE"):
-            shutil.copyfile(ROOT / filename, self.source / filename)
+        copy_source(self.source)
         self.initial = commit(self.source, "First builder")
+        self.addon = yaml.safe_load(Path(remote.__file__).with_name("config.yaml").read_text())["version"]
+        self.esphome = remote.IMAGE.rsplit(":", 1)[1]
         self.enterContext(patch.object(remote, "STATUS_INTERVAL", .05))
 
     def render(self, revision, destination):
-        preview = dict(status="selected", revision=revision, addon="0.11.1",
-                       addon_revision=self.initial, esphome="2026.12.3", held=[])
-        subprocess.run([sys.executable, "-B", ROOT / ".github/scripts/render_template.py", destination],
-                       input=json.dumps(preview), cwd=self.source, text=True, check=True)
+        preview = dict(status="selected", revision=revision, addon=self.addon, esphome=self.esphome)
+        render(self.source, preview, destination)
 
     def run_job(self, run, args):
         # GitHub freezes the workflow and github.sha at dispatch, before queueing.
@@ -68,27 +45,34 @@ class PinnedSession(BuilderSession):
         workspace = self.root / f"workspace-{run}"
         return await self.run_steps(job, sha, workspace, run, args)
 
-    async def run_steps(self, job, sha, workspace, run=None, args=None):
+    async def run_steps(self, job, sha, workspace, run=None, args=None, *, branch=None):
         self.assertEqual(job["if"], "github.event.repository.private == true && "
                          "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)")
         workspace.mkdir()
+        branch = branch or self.default_branch
         log = []
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/checkout@"):
                 checkout = step["with"]
                 self.assertIs(checkout["persist-credentials"], False)
                 dest = workspace / checkout["path"]
-                git(workspace, "clone", "-qn", self.private, dest)
+                git(workspace, "init", "-q", dest)
+                git(self.private, "config", "uploadpack.allowFilter", "true")
+                git(dest, "remote", "add", "origin", self.private.as_uri())
+                ref = checkout["ref"].replace("${{ github.sha }}", sha)
+                git(dest, "fetch", "-q", "--depth=1", "--filter=blob:none", "--no-tags", "origin", ref)
                 git(dest, "sparse-checkout", "set", "--no-cone", *checkout["sparse-checkout"].splitlines())
-                git(dest, "checkout", "-q", "--detach", checkout["ref"].replace("${{ github.sha }}", sha))
+                git(dest, "checkout", "-q", "--detach", ref)
             elif "run" in step:
                 # The actual fetch must use the official URL. Block all network protocols.
                 env = dict(PATH=os.environ["PATH"], GITHUB_API_URL=self.api_root.rstrip("/"),
-                           GITHUB_REPOSITORY="test/esp", GITHUB_REF_NAME=self.default_branch, GITHUB_SHA=sha,
+                           GITHUB_REPOSITORY="test/esp", GITHUB_SHA=sha,
+                           GITHUB_REF_NAME=branch, GITHUB_REF=f"refs/heads/{branch}",
                            GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
                            GIT_CONFIG_KEY_0=f"url.{self.source.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=SOURCE)
                 for key, value in step.get("env", {}).items():
-                    env[key] = {"${{ github.token }}": "workflow-token"}[value]
+                    env[key] = {"${{ github.token }}": "workflow-token",
+                                "${{ github.event.repository.default_branch }}": self.default_branch}[value]
                 proc = await asyncio.create_subprocess_exec(
                     step["shell"], "-eo", "pipefail", "-c", step["run"], cwd=workspace, env=env,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
@@ -124,8 +108,30 @@ class Approved(PinnedSession):
         commit(self.private, "Approve builder")
 
     def pin(self, revision):
-        self.lock.write_text(json.dumps(dict(revision=revision, addon="0.11.1", esphome="2026.12.3", workflow=1)))
+        self.lock.write_text(json.dumps(dict(revision=revision, addon=self.addon, esphome=self.esphome, workflow=1)))
         commit(self.private, "Approve builder")
+
+    async def test_case_mismatch_stops_private_jobs_before_checkout(self):
+        workflows = ".github/workflows/"
+        sha = git(self.private, "rev-parse", "HEAD")
+        for label, path, job in [("legacy", ROOT / workflows / self.workflow_file, "builder"),
+                                 ("pinned", self.private / workflows / self.workflow_file, "builder"),
+                                 ("check", self.private / workflows / "update-builder.yml", "update")]:
+            with self.subTest(path=path):
+                workspace = self.root / label
+                definition = yaml.safe_load(path.read_text())["jobs"][job]
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    await self.run_steps(definition, sha, workspace, branch="Main")
+                self.assertIn(b"default branch", failed.exception.output)
+                self.assertFalse(list(workspace.iterdir()))
+
+    async def test_pinned_workflow_preserves_the_legacy_dispatch_and_job_settings(self):
+        path = ".github/workflows/" + self.workflow_file
+        legacy = yaml.safe_load((ROOT / path).read_text())
+        pinned = yaml.safe_load((self.private / path).read_text())
+        for workflow in (legacy, pinned):
+            del workflow["jobs"]["builder"]["steps"]
+        self.assertEqual(pinned, legacy)
 
     async def test_dispatch_survives_both_default_branches_moving(self):
         self.proceed.clear()
@@ -150,7 +156,7 @@ class Approved(PinnedSession):
             "duplicate key": '{"revision": "main", ' + valid[1:],
             "repository override": '{"repository": "other/repo", ' + valid[1:],
             "unsupported workflow": valid.replace('"workflow": 1', '"workflow": 2'),
-            "invalid version": valid.replace("0.11.1", "latest"),
+            "invalid version": valid.replace(self.addon, "latest"),
             "empty": valid.replace(self.initial, ""),
             "branch": valid.replace(self.initial, "main"),
             "short": valid.replace(self.initial, self.initial[:10]),
