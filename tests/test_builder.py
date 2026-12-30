@@ -103,7 +103,7 @@ class BuilderSession(SimulatedGitHub):
         env = dict(PATH=f'{temp}:{os.environ["PATH"]}', RUNNER_TEMP=str(temp),
                    LD_LIBRARY_PATH=os.environ.get("LD_LIBRARY_PATH", ""),
                    RUNNER_OS="Linux", RUNNER_ARCH="X64", GITHUB_WORKSPACE=str(workspace),
-                   GITHUB_ENV=str(env_file), GITHUB_REF_NAME="main", GITHUB_REPOSITORY="test/esp",
+                   GITHUB_ENV=str(env_file), GITHUB_REF_NAME=self.default_branch, GITHUB_REPOSITORY="test/esp",
                    GITHUB_RUN_ID=str(run), GITHUB_RUN_ATTEMPT="1", PYTHONPATH=str(temp),
                    TEST_PYTHON=sys.executable, TEST_API=self.api_root)
         manifest = yaml.safe_load((workspace / action / "action.yml").read_text())
@@ -146,6 +146,23 @@ class BuilderSession(SimulatedGitHub):
             if env_file.exists():
                 env.update(line.split("=", 1) for line in env_file.read_text().splitlines())
         return 0
+
+    async def run_self_test(self, workflow):
+        flow = yaml.load(workflow, Loader=yaml.BaseLoader)
+        inputs = flow["on"]["workflow_dispatch"]["inputs"]
+        defaults = {k: v["default"] for k, v in inputs.items()}
+        self.assertEqual(defaults, {"release_id": "", "channel": "", "bridge_public": "",
+                                    "job_timeout_minutes": "45", "use_cache": "true"})
+        self.owner_token = "workflow"
+        await self.run_job(92, defaults)
+        self.assertEqual(self.redirects, 1)
+        self.assertFalse(self.releases)
+        docker = (self.root / "runner-92/docker.log").read_text()
+        self.assertIn("/app/smoke.py", docker)
+        self.assertIn("probe-cold", docker)
+        self.assertIn("probe-warm", docker)
+        self.assertEqual(docker.count("/probe.yaml"), 2)
+        self.assertFalse((self.root / "workspace-92/.actions-cache").exists())
 
 
 class Checkout(BuilderSession):
@@ -194,18 +211,4 @@ class Checkout(BuilderSession):
 
     async def test_manual_defaults_run_transfer_receiver_and_cold_warm_probe(self):
         with ZipFile(BytesIO(repo_template.download())) as archive:
-            flow = yaml.load(archive.read(".github/workflows/esphome-remote.yml"), Loader=yaml.BaseLoader)
-        inputs = flow["on"]["workflow_dispatch"]["inputs"]
-        defaults = {k: v["default"] for k, v in inputs.items()}
-        self.assertEqual(defaults, {"release_id": "", "channel": "", "bridge_public": "",
-                                    "job_timeout_minutes": "45", "use_cache": "true"})
-        self.owner_token = "workflow"
-        await self.run_job(92, defaults)
-        self.assertEqual(self.redirects, 1)
-        self.assertFalse(self.releases)
-        docker = (self.root / "runner-92/docker.log").read_text()
-        self.assertIn("/app/smoke.py", docker)
-        self.assertIn("probe-cold", docker)
-        self.assertIn("probe-warm", docker)
-        self.assertEqual(docker.count("/probe.yaml"), 2)
-        self.assertFalse((self.root / "workspace-92/.actions-cache").exists())
+            await self.run_self_test(archive.read(".github/workflows/esphome-remote.yml"))

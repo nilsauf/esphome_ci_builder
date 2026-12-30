@@ -19,6 +19,9 @@ from test_bridge import fixture
 
 
 class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
+    default_branch = "main"
+    workflow_file = "esphome-remote.yml"
+
     async def asyncSetUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -58,6 +61,7 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
         self.proceed.set()
         self.fail_delete = self.fail_dispatch = self.no_runner = False
         self.tamper = self.fail_upload = None
+        self.hello_override = {}
         self.upload_failed = asyncio.Event()
         self.returncode = 0
         self.redirects = 0
@@ -128,11 +132,11 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
         if route in self.github_responses:
             return self.github_responses[route]
         if not route:
-            return web.json_response({"private": True, "default_branch":"main"})
-        if route == "actions/workflows/esphome-remote.yml/dispatches":
+            return web.json_response({"private": True, "default_branch": self.default_branch})
+        if route == f"actions/workflows/{self.workflow_file}/dispatches":
             self.assertEqual(auth, "Bearer local-pat")
             body = await request.json()
-            self.assertEqual(body["ref"], "main")
+            self.assertEqual(body["ref"], self.default_branch)
             args = body["inputs"]
             self.inputs.append(args)
             if self.fail_dispatch:
@@ -173,6 +177,8 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(host, "uploads.github.com")
                 name = request.query["name"]
                 raw = await request.read()
+                if self.hello_override and name.startswith("hello-"):
+                    raw = json.dumps(json.loads(raw) | self.hello_override).encode()
                 fid = len(self.files)+1
                 user = self.user if auth == "Bearer workflow" else "owner"
                 row = dict(id=fid, name=name, state="uploaded", size=len(raw),
