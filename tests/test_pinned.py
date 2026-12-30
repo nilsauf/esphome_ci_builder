@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from unittest.mock import patch
 
@@ -23,6 +24,13 @@ class PinnedSession(BuilderSession):
         self.source = self.root / "source"
         self.private = self.root / "private"
         init_repo(self.source)
+        # A published add-on can predate the candidate and its template.
+        published = Path(remote.__file__).resolve().parents[1]
+        for name in ("bridge/config.yaml", "bridge/exchange.py", "bridge/remote.py",
+                     ".github/workflows/esphome-remote.yml"):
+            (self.source / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(published / name, self.source / name)
+        self.published = commit(self.source, "Published bridge")
         copy_source(self.source)
         self.initial = commit(self.source, "First builder")
         self.addon = yaml.safe_load(Path(remote.__file__).with_name("config.yaml").read_text())["version"]

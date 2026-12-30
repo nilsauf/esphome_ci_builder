@@ -1,5 +1,6 @@
 """Local Git repositories for the public builder and private template tests."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,3 +49,64 @@ def copy_source(repo):
 def render(repo, preview, destination):
     subprocess.run([sys.executable, "-B", ROOT / ".github/scripts/render_template.py", destination],
                    input=json.dumps(preview), cwd=repo, text=True, check=True)
+
+
+class Publisher:
+    """Run the publisher against GitHub metadata and a local Git receive-pack."""
+
+    def __init__(self, source, template):
+        self.source = source
+        init_repo(template)
+        git(template, "config", "receive.denyCurrentBranch", "updateInstead")
+        self.runs = []
+        self.releases = []
+        self.api = {"releases": self.releases, "actions/workflows/tests.yml/runs": {"workflow_runs": self.runs}}
+        self.destination = dict(full_name="nilsauf/esphome_ci_builder_template", private=False,
+                                is_template=True, default_branch="main")
+        self.api["destination"] = self.destination
+        self.changes = {}
+        self.url = "https://github.com/nilsauf/esphome_ci_builder_template.git"
+        gh = source.parent / "gh"
+        gh.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+assert sys.argv[1] == "api"
+assert "TEMPLATE_TOKEN" not in os.environ
+path = sys.argv[-1].split("?")[0]
+if path == "repos/nilsauf/esphome_ci_builder_template":
+    assert os.environ["GH_TOKEN"] == "publisher-token"
+    key = "destination"
+else:
+    assert os.environ["GH_TOKEN"] == "source-token"
+    assert path.startswith("repos/nilsauf/esphome_ci_builder/")
+    key = path.split("/", 3)[-1]
+fixture = Path(os.environ["GITHUB_FIXTURE"])
+state = json.loads(fixture.read_text())
+data = state["api"][key]
+if key in state["changes"]:
+    state["api"][key] = state["changes"].pop(key)
+    fixture.write_text(json.dumps(state))
+print(json.dumps([data] if "--slurp" in sys.argv else data))
+""")
+        gh.chmod(0o755)
+        self.env = dict(PATH=f"{source.parent}:{os.environ['PATH']}", GH_TOKEN="source-token",
+                        TEMPLATE_TOKEN="publisher-token", GIT_ALLOW_PROTOCOL="file", GIT_CONFIG_COUNT="1",
+                        GIT_CONFIG_KEY_0=f"url.{template.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=self.url)
+
+    def release(self, version, revision, *, prerelease=False, draft=False):
+        tag = "v" + version
+        date = f"2026-01-{len(self.releases) + 1:02d}T00:00:00Z"
+        self.releases.append(dict(tag_name=tag, draft=draft, prerelease=prerelease, published_at=date))
+        self.api["commits/" + tag] = {"sha": revision}
+
+    def tested(self, revision):
+        self.runs.append(dict(head_sha=revision, head_branch="main", event="push",
+                              status="completed", conclusion="success"))
+
+    def run(self):
+        self.api["commits/main"] = {"sha": git(self.source, "rev-parse", "main")}
+        fixture = self.source.parent / "github.json"
+        fixture.write_text(json.dumps(dict(api=self.api, changes=self.changes)))
+        return subprocess.run([sys.executable, "-B", ROOT / ".github/scripts/publish_template.py"],
+                              cwd=self.source, text=True, capture_output=True,
+                              env=self.env | {"GITHUB_FIXTURE": str(fixture)})

@@ -42,8 +42,69 @@ Replace the example tag with the local tag or `addon_revision` from the preview.
 python3 -B -W error::ResourceWarning tests/check_published_bridge.py v0.11.1
 ```
 
-The check extracts only the published `bridge/` into a temporary directory.
-The pinned build and update tests run the candidate workflows and runner against
-that bridge using local Git repositories, a loopback GitHub API, and a simulated
-compiler. The check removes the temporary directory on exit. It runs separately
-from ordinary test discovery so shallow checkouts do not need release tags.
+The check extracts the published `bridge/` and its dispatch workflow into a
+temporary directory. The publication, build, and update tests run the candidate
+workflows and runner against that bridge using local Git repositories, simulated
+GitHub APIs, and a simulated compiler. The check removes the temporary directory
+on exit. It runs separately from ordinary test discovery so shallow checkouts
+do not need release tags.
+
+## Set up the public template once
+
+Review all changes in `nilsauf/esphome_ci_builder`. Restrict changes to its
+`main` branch to trusted maintainers. The publisher runs code from that branch
+and writes directly to the template. You need no other checkout or Git remote.
+
+1. On GitHub, create **nilsauf/esphome_ci_builder_template** as a public
+   repository with `main` as its default branch. Leave it empty. Skip the
+   README, license, and `.gitignore` options. In **Settings → General**, enable
+   [Template repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-template-repository).
+   Limit write access and ensure the publishing maintainer can push to `main`.
+2. In **nilsauf/esphome_ci_builder → Settings → Environments**, create
+   [an environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+   named `template-publication`. Choose **Selected branches and tags** and
+   allow only the branch `main`. Review changes to any workflow that requests
+   this environment.
+3. Create a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
+   with a limited lifetime. Choose owner **nilsauf**, **Only select repositories**,
+   and **esphome_ci_builder_template** alone. Give **Contents** and **Workflows**
+   **Read and write**. Verify that no private copy is selected.
+4. Save the token as the `TEMPLATE_TOKEN` **environment secret** in
+   `template-publication`. Keep it out of repository secrets, Home Assistant,
+   private workflows, and local Git configuration. The source workflow uses its
+   built-in read-only token for source history, releases, and test results.
+5. After **Tests** passes on a push to `main`, check **Actions → Publish builder
+   template** in the source repository. To start it yourself, choose **Run
+   workflow** on `main`. Verify that the template contains only
+   `.github/workflows/esphome-remote.yml`, `.github/workflows/update-builder.yml`,
+   `README.md`, `LICENSE`, and `builder.lock`. Compare the lock to the preview
+   and test a fresh private copy before directing users to the template.
+
+Before the token expires, create a replacement with the same scope, update
+the environment secret, and run **Publish builder template**. Confirm that
+GitHub accepted the credential, then revoke the old token. An unchanged run
+checks access to template metadata. The next push verifies write access.
+
+## Understand publication results and retry
+
+Successful **Tests** runs for pushes to `main` and successful **Release ESPHome CI
+Builder** runs on `main` trigger the same publisher. Jobs run one at a time.
+Each run reselects from current results, including when you retry. The latest
+published add-on includes experimental prereleases and excludes drafts.
+
+- **Compatibility hold** means a tested commit requires a different add-on or
+  lacks builder files. The newest compatible revision can still publish.
+  If none qualifies, the previous template stays in place. The next add-on
+  release triggers another check, even if `main` has advanced.
+- **Unchanged** means all five files already match. No commit is created.
+- **Failure** means you should check the preview, token, template settings, and
+  branch rules. If the destination changed, preserve and review that work.
+  Move intended changes through source review and have a maintainer restore the
+  last generated template commit before retrying. The publisher checks the
+  previous commit's recorded tree, rejects older builders and releases, and
+  rechecks the selection and destination before one push. The push requires
+  the exact previous branch tip, or an absent branch for the initial commit.
+
+After resolving a failure, run **Actions → Publish builder template → Run
+workflow** on `main`. This retries publication independently of the add-on
+image and GitHub release.

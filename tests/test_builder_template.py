@@ -1,4 +1,5 @@
 """Generate an independent repository and run its workflows against simulated GitHub."""
+import asyncio
 import json
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ from tempfile import TemporaryDirectory
 from aiohttp import web
 import yaml
 
-from builder_repo import ROOT, commit, git, init_repo
+from builder_repo import ROOT, Publisher, commit, git, init_repo
 from test_pinned import PinnedSession
 
 
@@ -19,13 +20,13 @@ class BuilderTemplate(PinnedSession):
         # Rendering a selected revision must not pick up a newer, untested source.
         (self.source / "LICENSE").write_text("unreleased")
         commit(self.source, "Advance main")
-        self.render(self.initial, self.template)
-        shutil.copytree(self.template, self.private)
+        self.publisher = Publisher(self.source, self.template)
+        self.publisher.release(self.addon, self.published)
+        await self.publish(self.initial)
+        shutil.copytree(self.template, self.private, ignore=shutil.ignore_patterns(".git"))
         init_repo(self.private)
         self.approved = commit(self.private, "Create from the template")
 
-        init_repo(self.template)
-        commit(self.template, "Publish the selected template")
         self.pulls = []
         self.writes = []
         self.allow_proposals = True
@@ -78,11 +79,11 @@ class BuilderTemplate(PinnedSession):
         pr.update(body)
         return web.json_response(pr)
 
-    def publish(self, revision):
-        destination = self.root / revision
-        self.render(revision, destination)
-        shutil.copytree(destination, self.template, dirs_exist_ok=True)
-        commit(self.template, "Refresh the official template")
+    async def publish(self, revision):
+        self.publisher.tested(revision)
+        result = await asyncio.to_thread(self.publisher.run)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((self.template / "builder.lock").read_text())["revision"], revision)
 
     async def check(self, sha=None):
         sha = sha or git(self.private, "rev-parse", self.default_branch)
@@ -115,7 +116,7 @@ class BuilderTemplate(PinnedSession):
         original = updater.read_text()
         updater.write_text("raise SystemExit('Unapproved updater')")
         newer = commit(self.source, "Change the updater")
-        self.publish(newer)
+        await self.publish(newer)
         self.assertIn(newer, await self.check())
         self.assertEqual(git(self.private, "rev-parse", "main"), self.approved)
         proposal, = self.pulls
@@ -135,7 +136,7 @@ class BuilderTemplate(PinnedSession):
 
         updater.write_text(original)
         latest = commit(self.source, "Restore updater")
-        self.publish(latest)
+        await self.publish(latest)
         await self.check()
         self.assertEqual(self.pulls, [proposal])
         self.assertIn(f"/compare/{self.initial}...{latest}", proposal["body"])
@@ -155,7 +156,7 @@ class BuilderTemplate(PinnedSession):
         base = commit(self.private, "Add local instructions")
         (self.source / "LICENSE").write_text("next")
         following = commit(self.source, "Next compatible builder")
-        self.publish(following)
+        await self.publish(following)
         await self.check()
         self.assertEqual(len(self.pulls), 2)
         self.assertIn(f"/compare/{latest}...{following}", self.pulls[-1]["body"])
@@ -166,7 +167,7 @@ class BuilderTemplate(PinnedSession):
         self.default_branch = "home/lab"
         git(self.private, "branch", "-m", self.default_branch)
         first = git(self.source, "rev-parse", "main")
-        self.publish(first)
+        await self.publish(first)
         (self.private / "README.md").write_text("Owner's notes")
         base = commit(self.private, "The default branch advanced while the check was queued")
         with self.assertRaises(subprocess.CalledProcessError):
@@ -181,7 +182,7 @@ class BuilderTemplate(PinnedSession):
         changed = commit(self.private, "Work in progress")
         git(self.private, "switch", "-q", self.default_branch)
         (self.source / "LICENSE").write_text("next")
-        self.publish(commit(self.source, "Next compatible builder"))
+        await self.publish(commit(self.source, "Next compatible builder"))
         with self.assertRaises(subprocess.CalledProcessError) as failed:
             await self.check()
         self.assertIn(b"unexpected", failed.exception.output)
@@ -190,7 +191,7 @@ class BuilderTemplate(PinnedSession):
         self.assertEqual(len(self.writes), 1)
 
     async def test_review_includes_the_whole_proposal_and_excludes_later_default_branch_work(self):
-        self.publish(git(self.source, "rev-parse", "main"))
+        await self.publish(git(self.source, "rev-parse", "main"))
         await self.check()
         branch = self.pulls[0]["head"]["ref"]
         bot = git(self.private, "rev-parse", branch)
@@ -211,7 +212,7 @@ class BuilderTemplate(PinnedSession):
             with self.subTest(update=update):
                 if update:
                     (self.source / "LICENSE").write_text("Newer builder")
-                    self.publish(commit(self.source, "Publish another builder"))
+                    await self.publish(commit(self.source, "Publish another builder"))
                 with self.assertRaises(subprocess.CalledProcessError) as failed:
                     await self.check()
                 self.assertIn(b"unexpected", failed.exception.output)
@@ -220,13 +221,13 @@ class BuilderTemplate(PinnedSession):
                 self.assertEqual(len(self.writes), 1)
 
     async def test_default_branch_named_like_a_proposal_is_protected(self):
-        self.publish(git(self.source, "rev-parse", "main"))
+        await self.publish(git(self.source, "rev-parse", "main"))
         await self.check()
         self.default_branch = self.pulls[0]["head"]["ref"]
         git(self.private, "switch", "-q", self.default_branch)
         base = git(self.private, "rev-parse", "HEAD")
         (self.source / "LICENSE").write_text("next")
-        self.publish(commit(self.source, "Next compatible builder"))
+        await self.publish(commit(self.source, "Next compatible builder"))
         with self.assertRaises(subprocess.CalledProcessError) as failed:
             await self.check()
         self.assertIn(b"default branch", failed.exception.output)
@@ -234,7 +235,7 @@ class BuilderTemplate(PinnedSession):
         self.assertEqual(len(self.writes), 1)
 
     async def test_disabled_proposals_do_not_block_builds_or_the_manual_self_test(self):
-        self.publish(git(self.source, "rev-parse", "main"))
+        await self.publish(git(self.source, "rev-parse", "main"))
         self.allow_proposals = False
         with self.assertRaises(subprocess.CalledProcessError) as failed:
             await self.check()
@@ -300,11 +301,13 @@ class BuilderTemplate(PinnedSession):
     async def test_stale_template_cannot_downgrade_a_pending_proposal(self):
         older = git(self.source, "rev-parse", "main")
         (self.source / "LICENSE").write_text("newer")
-        self.publish(commit(self.source, "Newer compatible builder"))
+        await self.publish(commit(self.source, "Newer compatible builder"))
         await self.check()
         branch = self.pulls[0]["head"]["ref"]
         pending = git(self.private, "rev-parse", branch)
-        self.publish(older)
+        path = self.template / "builder.lock"
+        path.write_text(json.dumps(dict(revision=older, addon=self.addon, esphome=self.esphome, workflow=1)))
+        commit(self.template, "Publish a stale template")
         with self.assertRaises(subprocess.CalledProcessError):
             await self.check()
         self.assertEqual(git(self.private, "rev-parse", branch), pending)

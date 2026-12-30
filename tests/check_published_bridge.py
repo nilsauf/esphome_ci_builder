@@ -16,7 +16,8 @@ if __name__ == "__main__":
         ["git", "rev-parse", "--verify", "--end-of-options", sys.argv[1] + "^{commit}"],
         cwd=root, text=True).strip()
     with TemporaryDirectory() as temp:
-        data = subprocess.check_output(["git", "archive", "--format=zip", revision, "bridge"], cwd=root)
+        data = subprocess.check_output(["git", "archive", "--format=zip", revision, "bridge",
+                                        ".github/workflows/esphome-remote.yml"], cwd=root)
         with ZipFile(BytesIO(data)) as archive:
             archive.extractall(temp)
         # Isolate all bridge imports, even if a module exists only in the candidate.

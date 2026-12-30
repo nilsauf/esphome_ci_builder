@@ -124,8 +124,8 @@ def preview():
     image = re.fullmatch(r"ghcr\.io/esphome/esphome:([0-9]{4}\.[0-9]{1,2}\.[0-9]+)", target["ESPHome image"])
     if not image:
         raise ValueError("Invalid published ESPHome image.")
-    result = dict(status="hold", addon=addon, addon_revision=published, esphome=image[1],
-                  protocol=target["build exchange protocol"], revision=None, held=[])
+    result = dict(status="hold", addon=addon, addon_revision=published, published_at=latest["published_at"],
+                  esphome=image[1], protocol=target["build exchange protocol"], revision=None, held=[])
     for revision in tested_revisions():
         missing = missing_assets(revision)
         if missing:

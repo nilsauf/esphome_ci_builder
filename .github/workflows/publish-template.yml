@@ -1,0 +1,56 @@
+name: Publish builder template
+
+"on":
+  workflow_run:
+    workflows: [Tests, Release ESPHome CI Builder]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'nilsauf/esphome_ci_builder' &&
+      github.event.repository.private == false &&
+      github.event.repository.default_branch == 'main' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_branch == 'main' &&
+         (github.event.workflow_run.event == 'push' ||
+          (github.event.workflow_run.name == 'Release ESPHome CI Builder' &&
+           github.event.workflow_run.event == 'workflow_dispatch'))))
+    environment: template-publication
+    concurrency:
+      group: publish-builder-template
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check the exact branch name
+        run: test "$GITHUB_REF" = refs/heads/main
+
+      # A delayed run must use the current trusted publisher, even on a retry.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the YAML parser
+        run: python3 -m pip install PyYAML
+
+      - name: Publish the compatible builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE_TOKEN: ${{ secrets.TEMPLATE_TOKEN }}
+        run: python3 -B .github/scripts/publish_template.py
