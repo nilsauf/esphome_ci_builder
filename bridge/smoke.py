@@ -1,6 +1,6 @@
 """Isolated image test. Run only on a fresh add-on container with --network none."""
 import asyncio
-from contextlib import suppress
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 import sys
@@ -12,9 +12,18 @@ import receiver
 import transfer as t
 
 
+async def health_status():
+    check = await asyncio.create_subprocess_exec(sys.executable, "/app/healthcheck.py")
+    return await asyncio.wait_for(check.wait(), 5)
+
+
 async def fake_runner(reader, writer):
     try:
-        assert await c.receive(reader) == {"command": "compile", "path": "sample/device/test.yaml"}
+        request = await c.receive(reader)
+        if request == {"command": "ping"}:  # Docker can probe during this fixture.
+            await c.send(writer, {"event": "pong"})
+            return
+        assert request == {"command": "compile", "path": "sample/device/test.yaml"}
         await c.send(writer, {"event": "send"})
         job = await c.receive(reader)
         with tempfile.TemporaryDirectory() as tmp:
@@ -41,11 +50,14 @@ async def test_image():
     assert not b.listen_lan
     app.DATA.mkdir(mode=0o700, exist_ok=True)
     assert app.repo_template.download()
-    service = asyncio.create_task(b.receiver())
-    try:
+    assert await health_status() == 1
+    async with asynccontextmanager(b.lifetime)(None):
+        assert await health_status() == 0
+        assert not b.builds.busy and not b.history.completed()
+        print("Verified the Docker health check before pairing or GitHub setup.")
         async with asyncio.timeout(90):
             while not b.banner:
-                if service.done():
+                if b.receiver_task.done():
                     raise RuntimeError(b.receiver_state)
                 await asyncio.sleep(.2)
             assert (app.RECEIVER / c.NAMES[0]).stat().st_size == 32
@@ -57,10 +69,6 @@ async def test_image():
             w.close()
             await w.wait_closed()
             print("Verified the ESPHome receiver, port, local key and pairing banner.")
-    finally:
-        service.cancel()
-        with suppress(asyncio.CancelledError):
-            await service
 
     # Exercise the same atomic hard link used on the first successful pairing.
     (app.RECEIVER / c.NAMES[2]).write_text('{"pin_sha256":"' + "a" * 64 + '"}')

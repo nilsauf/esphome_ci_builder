@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.11.1
+
+- Fixed a startup timeout that kept **Open web UI** unavailable even after the dashboard was listening. A local health check now tells Home Assistant when the bridge responds, including before GitHub setup and pairing.
+
 ## 0.11.0
 
 - **Check your pairing before updating.** The receiver now listens on `127.0.0.1` by default. Existing explicit settings still apply. If Device Builder uses the host's LAN address, check `listen_lan` before restarting. Enable it only on a trusted network.

@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.11.0
+# ESPHome CI Builder 0.11.1
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -8,7 +8,9 @@ ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Build
 
 ## Set up your build repository
 
-The [public app repository](https://github.com/nilsauf/esphome_ci_builder#install-the-add-on) supplies ESPHome CI Builder to the Home Assistant app store. Home Assistant downloads the matching image from GHCR. Start the add-on with the default settings and select **Open web UI**. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
+The [public app repository](https://github.com/nilsauf/esphome_ci_builder#install-the-add-on) supplies ESPHome CI Builder to the Home Assistant app store. Home Assistant downloads the matching image from GHCR. Start the add-on with the default settings and select **Open web UI**.
+
+Leave `repository` and `github_token` blank for the first start. The dashboard and template download work before GitHub setup or pairing. You'll configure your **private build repository** below.
 
 ### 1. Download the template
 
@@ -192,6 +194,7 @@ Only `repository` and `github_token` are required for your first build. Save cha
 | No compiler output | Allow time for runner setup and cache restore. Check GitHub rate limits and access to GitHub API, upload, and download hosts. |
 | Cache stays empty | Wait for the workflow to finish. Check the YAML path, image, ccache version, and local cache key. |
 | Installation reports an image download error | Check the public release status and GHCR availability. Your private build token is unrelated to installation. |
+| **Start** keeps spinning while the app log says `Running on` | If Supervisor reports a 120-second startup timeout, update to 0.11.1 or later and start the app. You can leave the GitHub settings blank. |
 | Ingress fails at startup | Check Supervisor access. If the assigned port conflicts with `build_port`, choose a free build port, restart, and update the pairing. |
 | Pairing fails | Check the address, `listen_lan`, port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
 | A draft release remains | Check **Releases** and **Actions**. The bridge retries cleanup of known drafts before the next build. Start a fresh build from ESPHome after a failure. |

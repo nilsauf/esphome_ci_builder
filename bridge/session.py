@@ -105,6 +105,11 @@ class BuildSession:
         task = asyncio.current_task()
         try:
             request = await c.receive(reader, 5)
+            # Health checks must never queue behind a build or change its result.
+            if request == {"command": "ping"}:
+                with suppress(OSError):
+                    await c.send(writer, {"event": "pong"})
+                return
             command = request.get("command")
             if command in ("clean", "compile"):
                 path, _, _ = t.project(request.get("path"))

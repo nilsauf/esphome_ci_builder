@@ -11,6 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AppStore(unittest.TestCase):
+    def test_supervisor_can_receive_a_health_event(self):
+        # Supervisor waits for a health event even for HEALTHCHECK NONE.
+        lines = (ROOT / "bridge/Dockerfile").read_text().splitlines()
+        checks = [line for line in lines if line.startswith("HEALTHCHECK ")]
+        self.assertTrue(checks)
+        self.assertIn('CMD ["python3", "/app/healthcheck.py"]', checks[-1])
+
     def test_installation_permissions(self):
         app = ROOT / "bridge"
         config = yaml.safe_load((app / "config.yaml").read_text())

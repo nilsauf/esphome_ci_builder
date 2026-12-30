@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.11.0
+# ESPHome CI Builder 0.11.1
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -18,7 +18,7 @@ On Home Assistant OS (amd64 or aarch64), use this button to add the public ESPHo
 2. Find **ESPHome CI Builder** in the app store and select **Install**. Home Assistant downloads the matching image from the GitHub Container Registry (GHCR).
 3. Enable **Start on boot**, select **Start**, then **Open web UI**.
 
-You can download the template with the default settings. The `repository` and `github_token` options are for your **private build repository**, which you'll set up below.
+Leave `repository` and `github_token` blank for the first start. The dashboard and template download work before GitHub setup or pairing. You'll configure your **private build repository** below.
 
 <details>
 <summary>Install a local copy for development</summary>
@@ -266,6 +266,7 @@ To compare cold and warm runs, wait for the first workflow's cache upload to com
 | No compiler output | Allow time for runner setup and cache restore. Check GitHub rate limits and access to GitHub API, upload, and download hosts. |
 | Cache stays empty | Wait for the workflow to finish. Check the YAML path, image, ccache version, and local cache key. |
 | Installation reports an image download error | Check the public release status and GHCR availability. Your private build token is unrelated to installation. |
+| **Start** keeps spinning while the app log says `Running on` | If Supervisor reports a 120-second startup timeout, update to 0.11.1 or later and start the app. You can leave the GitHub settings blank. |
 | Ingress fails at startup | Check Supervisor access. If the assigned port conflicts with `build_port`, choose a free build port, restart, and update the pairing. |
 | Pairing fails | Check the address, `listen_lan`, port, fingerprint, and saved identity. Removing the pairing also deletes the local cache master key. |
 | A draft release remains | Check **Releases** and **Actions**. The bridge retries cleanup of known drafts before the next build. Start a fresh build from ESPHome after a failure. |
@@ -292,6 +293,7 @@ Home Assistant discovers the app through `repository.yaml` and `bridge/config.ya
 | Module | Responsibility |
 | --- | --- |
 | `bridge/app.py` and `bridge/receiver.py` | Serve the dashboard through Home Assistant Ingress and run the local ESPHome receiver. |
+| `bridge/healthcheck.py` | Check that the dashboard event loop responds over the private Unix socket, even during a build. |
 | `bridge/settings.py` | Validate Home Assistant options in `Settings`. Restrict what crosses to the runner through `BuildOptions` and validate the options again there. |
 | `bridge/session.py` | Serialize requests and wait for confirmation of local firmware delivery in `BuildSession`. |
 | `bridge/history.py` | Record local phase transitions and build results in `BuildHistory`. |

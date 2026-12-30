@@ -14,7 +14,7 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 import runner
-from bridge import app, common as c, compiler, exchange as x, github_api as gh, remote, transfer as t
+from bridge import app, common as c, compiler, exchange as x, github_api as gh, healthcheck, remote, transfer as t
 from test_bridge import fixture
 
 
@@ -228,6 +228,13 @@ class Sessions(unittest.IsolatedAsyncioTestCase):
     async def wait_runner(self):
         async with asyncio.timeout(5):
             return await self.workers[max(self.workers)]
+
+    async def test_health_check_bypasses_the_build_queue(self):
+        async with self.bridge.builds.maintenance():
+            before = self.bridge.status()
+            self.assertTrue(await asyncio.wait_for(healthcheck.healthy(), 2))
+            self.assertEqual(self.bridge.status(), before)
+        self.assertFalse(self.inputs)
 
     async def test_live_logs_and_new_runner_per_build(self):
         self.proceed.clear()

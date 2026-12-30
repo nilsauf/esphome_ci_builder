@@ -27,7 +27,7 @@ PROJECT = (
 # scans and never read /data, /config, the environment or request parameters.
 ADDON = (
     "history.py", "cache_overview.py", "settings.py", "github_api.py", "exchange.py", "command.py", "remote.py", "session.py",
-    "app.py", "common.py", "cache_keys.py", "compiler.py", "dashboard.py",
+    "app.py", "common.py", "cache_keys.py", "compiler.py", "dashboard.py", "healthcheck.py",
     "receiver.py", "smoke.py", "transfer.py", "index.html", "ui.css", "ui.js", "repo_template.py",
     "config.yaml", "DOCS.md", "Dockerfile", "apparmor.txt",
     "translations/en.yaml", ASSETS,
