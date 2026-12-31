@@ -46,6 +46,21 @@ class Adapter(unittest.TestCase):
         self.assertIn("while validating the project path (ValueError)", output.getvalue())
         self.assertNotIn("private path", output.getvalue())
 
+    def test_project_packaging_errors_report_safe_cause(self):
+        from unittest.mock import AsyncMock, patch
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        config = t.ROOT / "peer/device/lamp.yaml"
+        project = Path("peer/device/lamp.yaml"), Path("peer/device"), Path("peer/.esphome")
+        with patch.object(t, "project", return_value=project), \
+             patch.object(compiler.c, "run_blocking",
+                          AsyncMock(side_effect=ValueError("Link in project"))), \
+             redirect_stdout(output):
+            result = compiler.main(["--compile", str(config)])
+        self.assertEqual(result, 1)
+        self.assertIn("symbolic link or has multiple hard links", output.getvalue())
+        self.assertNotIn("Link in project", output.getvalue())
+
     def test_firmware_validation_errors_report_safe_phase(self):
         from unittest.mock import AsyncMock, MagicMock, patch
         from contextlib import redirect_stdout
