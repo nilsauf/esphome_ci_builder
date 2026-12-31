@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.6
+
+- Send workflow dispatch inputs as strings and request GitHub's workflow run details.
+
 ## 0.12.5
 
 - Fixed packaging projects containing files with timestamps before 1980.
