@@ -142,7 +142,7 @@
 <li id="probe"><h3>Pair Device Builder and test a download</h3>
 <p>In Device Builder, open <b>Settings → Send builds → Pair with a build server</b>. When both apps share the host network, use <code>127.0.0.1</code> and the configured port (default <code>16055</code>). Only enable <code>listen_lan</code> for a trusted LAN client.</p>
 <p>Compare the fingerprints before entering the one-time key from <b>Overview</b>. If the pairing window has closed, restart the unpaired add-on. Once connected, enable automatic routing, select only this server, use <code>exact_required</code> and disable the local pool.</p>
-<p>Copy <a href="https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.1/examples/probe.yaml" target="_blank" rel="noopener noreferrer">examples/probe.yaml</a> for this add-on into Device Builder. For the exact builder revision, use the probe in your new repository’s README or the latest merged builder update. Choose <b>Install → Manual download</b>. Check compiler output and firmware delivery. <b>Never flash the probe.</b></p>
+<p>Copy <a href="https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.2/examples/probe.yaml" target="_blank" rel="noopener noreferrer">examples/probe.yaml</a> for this add-on into Device Builder. For the exact builder revision, use the probe in your new repository’s README or the latest merged builder update. Choose <b>Install → Manual download</b>. Check compiler output and firmware delivery. <b>Never flash the probe.</b></p>
 <p>Wait for the GitHub job to finish saving its cache. Request a second manual download of the same file and check <b>Build cache</b> on <b>Overview</b>.</p>
 </li>
 </ol>
@@ -195,7 +195,7 @@
 <p id="clearEffect">This deletes all cached toolchain and compiler object versions for your selection on GitHub. The next build may take longer.</p>
 <div class="actions"><button id="cancelClear" autofocus>Cancel</button><button id="confirmClear" class="danger">Clear cache</button></div>
 </dialog>
-<footer>ESPHome CI Builder · 0.12.1 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
+<footer>ESPHome CI Builder · 0.12.2 <span>The runner receives the configuration and secrets needed to compile firmware for the device.</span></footer>
 </main>
 </body>
 </html>

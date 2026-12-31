@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.12.1
+# ESPHome CI Builder 0.12.2
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -58,7 +58,7 @@ Select **Run workflow** and choose the default branch reported by the check. Lea
 1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. When both apps share the host network, use `127.0.0.1` and the displayed TCP port (default `16055`). For a separate trusted client, enable `listen_lan`, restart the app, and use the Home Assistant host's LAN address. Direct builds require loopback.
 2. Compare the fingerprints before entering the one-time key shown on **Overview**. Restart the unpaired add-on if the pairing window has closed.
 3. Wait for **Connected**. Enable automatic routing, select only this bridge as the active receiver, set the version policy to `exact_required`, and disable the local pool.
-4. Copy [examples/probe.yaml](https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.1/examples/probe.yaml) for this add-on into the top level of Device Builder. For the exact builder revision, use the probe linked in your new repository’s README or your latest merged builder update. Choose **Install → Manual download**. Confirm that ESPHome displays compiler output and the receiver accepts the firmware. **Never flash the probe.**
+4. Copy [examples/probe.yaml](https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.2/examples/probe.yaml) for this add-on into the top level of Device Builder. For the exact builder revision, use the probe linked in your new repository’s README or your latest merged builder update. Choose **Install → Manual download**. Confirm that ESPHome displays compiler output and the receiver accepts the firmware. **Never flash the probe.**
 5. Wait for the GitHub workflow to finish saving its cache. Request a second manual download of the same YAML file. Check **Build cache** on **Overview** for the restored groups and compare both runs in GitHub Actions.
 
 ## Network access and upgrades
@@ -82,6 +82,8 @@ Before merging, check that the installed ESPHome CI Builder add-on and the ESPHo
 The bridge starts a new runner for each compilation request. Pairing, opening the install dialog, or viewing logs alone will not start a build. **New build** uses the local Device Builder to request a remote compilation without flashing. This option requires pairing with `127.0.0.1`.
 
 Each build uses a private draft release. The bridge and runner exchange one-time public keys, then use encrypted files to transfer the project, log batches, and firmware. The runner reports the start of compilation immediately. By default, it uploads new output every 12 seconds and the bridge checks GitHub every 5 seconds. The bridge deletes the draft after transfer. The runner finishes saving the cache and exits automatically.
+
+The Home Assistant add-on log reports receiver status, build-transfer phases, and sanitized errors. Compiler output remains in ESPHome and is not copied into the add-on log. GitHub Actions logs report runner and cache operations.
 
 Cancel a single job in Device Builder. **Cancel build** in the add-on also cancels requests the bridge has already received. The one-time keys expire with the processes. Start a new build in ESPHome if you need to retry.
 

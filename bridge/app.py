@@ -1,6 +1,7 @@
 """HA Supervisor ingress UI, always-on ESPHome receiver and on-demand compiler."""
 import asyncio
 import json
+import logging
 import os
 import re
 import secrets
@@ -38,6 +39,7 @@ UID = 17055
 DATA = Path("/data")
 IDENTITY = DATA / "identity.json"
 PIPE = asyncio.subprocess.PIPE
+_LOGGER = logging.getLogger(__name__)
 
 
 async def terminate(proc):
@@ -118,6 +120,7 @@ class Bridge:
         try:
             while True:
                 paired = IDENTITY.exists()
+                _LOGGER.info("Preparing the local ESPHome receiver (paired=%s).", paired)
                 self.receiver_state = "Starting receiver…"
                 self.banner = ""
                 if RECEIVER.exists():
@@ -131,11 +134,14 @@ class Bridge:
                 await self.receive_jobs(paired)
                 self.banner = ""
                 if not IDENTITY.exists():
+                    _LOGGER.info("The ESPHome pairing window closed.")
                     self.receiver_state = "The pairing window has closed. Restart the add-on."
                     return
+                _LOGGER.warning("The ESPHome receiver disconnected; retrying.")
                 self.receiver_state = "Receiver disconnected. Retrying…"
                 await asyncio.sleep(5)
         except Exception as exc:
+            _LOGGER.error("The ESPHome receiver failed (%s).", type(exc).__name__)
             self.receiver_state = f"Receiver error ({type(exc).__name__}). Check the ESPHome version and port."
         finally:
             self.banner = ""
@@ -151,6 +157,7 @@ class Bridge:
                if key in os.environ}
         env.update(HOME=str(RECEIVER), ESPHOME_DATA_DIR=str(RECEIVER / ".esphome"),
                    PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
+        _LOGGER.info("Starting the ESPHome receiver on port %d.", self.settings.build_port)
         proc = await asyncio.create_subprocess_exec(
             sys.executable, str(Path(__file__).with_name("receiver.py").resolve()),
             "--remote-build-only", "--remote-build-host",
@@ -188,6 +195,7 @@ class Bridge:
                     writer.close()
                     await writer.wait_closed()
                     if paired:
+                        _LOGGER.info("The ESPHome receiver is ready.")
                         self.receiver_state = "Ready for installation"
                         await proc.wait()
                         return
@@ -269,9 +277,11 @@ class Bridge:
             async with await asyncio.start_unix_server(self.builds.submit, t.SOCK, limit=c.MAX_LINE):
                 os.chmod(t.SOCK, 0o600)
                 os.chown(t.SOCK, UID, UID)
+                _LOGGER.info("ESPHome CI Builder build bridge is ready.")
                 self.receiver_task = asyncio.create_task(self.receiver())
                 yield
         finally:
+            _LOGGER.info("Stopping the ESPHome CI Builder build bridge.")
             if self.receiver_task:
                 self.receiver_task.cancel()
                 await asyncio.gather(self.receiver_task, return_exceptions=True)
@@ -290,6 +300,8 @@ async def dashboard_port(build_port):
 if __name__ == "__main__":
     os.umask(0o077)
     os.chmod(DATA, 0o700)
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     try:
         bridge = Bridge(json.loads((DATA / "options.json").read_text()))
         port = asyncio.run(dashboard_port(bridge.settings.build_port))

@@ -17,17 +17,22 @@ else:
 async def compile_remote(config, log=print, *, skip_bootloader=False):
     if type(skip_bootloader) is not bool:
         raise ValueError("Invalid compile option")
-    scoped = os.environ.get("ESPHOME_DATA_DIR")
-    subdir = None
-    if scoped and Path(scoped) != t.ROOT.parent:
-        subdir = str(Path(scoped).absolute().relative_to(t.ROOT))
-    path, source, data = t.project(str(config.relative_to(t.ROOT)), subdir)
-    blob = await c.run_blocking(t.pack, t.ROOT / source, shared=source == data)
-    reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
+    phase = "validating the project path"
+    writer = None
     try:
+        scoped = os.environ.get("ESPHOME_DATA_DIR")
+        subdir = None
+        if scoped and Path(scoped) != t.ROOT.parent:
+            subdir = str(Path(scoped).absolute().relative_to(t.ROOT))
+        path, source, data = t.project(str(config.relative_to(t.ROOT)), subdir)
+        phase = "packaging the project"
+        blob = await c.run_blocking(t.pack, t.ROOT / source, shared=source == data)
+        phase = "connecting to the build server"
+        reader, writer = await asyncio.open_unix_connection(t.SOCK, limit=c.MAX_LINE)
         log(c.LOG_PREFIX + "Requesting build…")
         # The local session enforces start and transfer limits after dequeue.
         # A queued job may outlive several builds. The socket closes on exit.
+        phase = "sending the project"
         await c.send(writer, {"command": "compile", "path": str(path),
                               "skip_bootloader": skip_bootloader})
         while True:
@@ -35,12 +40,14 @@ async def compile_remote(config, log=print, *, skip_bootloader=False):
             if msg.get("event") == "log":
                 log(str(msg["line"]))
             elif msg.get("event") == "send":
+                phase = "sending the project"
                 await c.send(writer, {"path": str(path), "data": str(data), "size": len(blob)})
                 writer.write(blob)
                 await writer.drain()
                 break
             else:
                 return 1
+        phase = "receiving the build result"
         while True:
             msg = await c.receive(reader, None)
             if msg.get("event") == "log":
@@ -50,16 +57,22 @@ async def compile_remote(config, log=print, *, skip_bootloader=False):
                 log(c.LOG_PREFIX + "Compilation failed.")
                 return 1
             result = await t.read_blob(reader, msg["size"])
+            phase = "validating and installing firmware"
             await c.run_blocking(t.FirmwareStore(t.ROOT / data).publish, result)
             await c.send(writer, {"event": "published"})
             # The bridge commits the history entry and releases the session before EOF.
+            phase = "confirming firmware delivery"
             if await asyncio.wait_for(reader.read(1), 5):
                 raise c.Problem("The receiver did not confirm firmware delivery.")
             log(c.LOG_PREFIX + "Firmware is ready on the local build server.")
             return 0
+    except Exception as exc:
+        exc.add_note(f"Build phase: {phase}")
+        raise
     finally:
-        writer.close()
-        await writer.wait_closed()
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
 
 
 CLEAN_ALL = object()
@@ -128,8 +141,15 @@ def main(args):
             Path(args[1]).absolute(), lambda line: print(line, flush=True),
             skip_bootloader=args[2:] == ["--skip-bootloader"]))
     except Exception as exc:
-        print(f"{c.LOG_PREFIX}No firmware received ({type(exc).__name__}). "
-              "Check the add-on, ESPHome versions and project path.")
+        phase = next((note.removeprefix("Build phase: ")
+                      for note in getattr(exc, "__notes__", ())
+                      if note.startswith("Build phase: ")), None)
+        if phase:
+            print(f"{c.LOG_PREFIX}No firmware received while {phase} "
+                  f"({type(exc).__name__}). Check the add-on, ESPHome versions and project path.")
+        else:
+            print(f"{c.LOG_PREFIX}No firmware received ({type(exc).__name__}). "
+                  "Check the add-on, ESPHome versions and project path.")
         return 1
 
 

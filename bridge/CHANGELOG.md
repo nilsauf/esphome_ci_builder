@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.2
+
+- Added phase-specific build failure messages and Home Assistant add-on logs for receiver status, build transfers, and firmware delivery.
+
 ## 0.12.1
 
 - Forward ESPHome's `--skip-bootloader` compile option to the remote build so the requested firmware artifacts are produced.

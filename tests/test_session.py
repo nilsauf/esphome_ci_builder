@@ -324,22 +324,28 @@ class Sessions(SimulatedGitHub):
         history = self.bridge.history
         advance = MagicMock(wraps=history.advance)
         history.advance = advance
-        first = asyncio.create_task(self.request(logs=logs))
-        async with asyncio.timeout(5):
-            while "private build output" not in logs:
-                await asyncio.sleep(.02)
-        self.assertFalse(first.done())
-        state = self.bridge.status()
-        self.assertEqual(state["links"], 1)
-        self.assertEqual(state["current"]["phase"], "compile")
-        self.assertEqual(state["current"]["name"], "device.yaml")
-        self.assertEqual(state["current"]["run"], 41)
-        self.assertEqual(state["current"]["cache"], "Miss")
-        self.assertEqual(state["recent"], [])
-        self.assertNotIn("private build output", json.dumps(state))
-        self.proceed.set()
-        self.assertEqual(await first, 0)
-        self.assertEqual(await self.wait_runner(), 0)
+        with self.assertLogs("bridge.session", level="INFO") as addon_logs:
+            first = asyncio.create_task(self.request(logs=logs))
+            async with asyncio.timeout(5):
+                while "private build output" not in logs:
+                    await asyncio.sleep(.02)
+            self.assertFalse(first.done())
+            state = self.bridge.status()
+            self.assertEqual(state["links"], 1)
+            self.assertEqual(state["current"]["phase"], "compile")
+            self.assertEqual(state["current"]["name"], "device.yaml")
+            self.assertEqual(state["current"]["run"], 41)
+            self.assertEqual(state["current"]["cache"], "Miss")
+            self.assertEqual(state["recent"], [])
+            self.assertNotIn("private build output", json.dumps(state))
+            self.proceed.set()
+            self.assertEqual(await first, 0)
+            self.assertEqual(await self.wait_runner(), 0)
+        addon_output = "\n".join(addon_logs.output)
+        self.assertIn("Received a project bundle", addon_output)
+        self.assertIn("Build progress: Waiting for GitHub Actions", addon_output)
+        self.assertIn("The ESPHome receiver confirmed firmware delivery.", addon_output)
+        self.assertNotIn("private build output", addon_output)
         self.assertEqual([call.args[0] for call in advance.call_args_list],
                          ["runner", "project", "prepare", "compile", "return"])
         self.assertIsNone(self.bridge.status()["current"])
