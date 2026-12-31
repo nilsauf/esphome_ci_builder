@@ -111,7 +111,13 @@ class BuildSession:
                     await c.send(writer, {"event": "pong"})
                 return
             command = request.get("command")
+            skip_bootloader = False
             if command in ("clean", "compile"):
+                if command == "compile":
+                    if (set(request) - {"command", "path", "skip_bootloader"} or
+                            type(request.get("skip_bootloader", False)) is not bool):
+                        raise Problem("Invalid compile request.")
+                    skip_bootloader = request.get("skip_bootloader", False)
                 path, _, _ = t.project(request.get("path"))
             elif request == {"command": "clean-all"}:
                 path = None
@@ -125,7 +131,7 @@ class BuildSession:
                 elif generation == self._generation and not reader.at_eof():
                     self._cache = CHECKING if self._remote.cache_enabled else "Off"
                     with self.history.track(path, self._remote.repo, self._cache):
-                        await self._compile(path, reader, writer)
+                        await self._compile(path, reader, writer, skip_bootloader)
                     self.overview.invalidate()
         except Exception as exc:
             msg = str(exc) if isinstance(exc, Problem) else "Build transfer failed."
@@ -137,7 +143,7 @@ class BuildSession:
             self._jobs.discard(task)
             writer.close()
 
-    async def _compile(self, path, reader, writer):
+    async def _compile(self, path, reader, writer, skip_bootloader):
         self._run_id = None
         self._result = ""
         self._message = "Receiving project…"
@@ -147,7 +153,8 @@ class BuildSession:
         if config != path:
             raise Problem("The project does not match the build request.")
         blob = await t.read_blob(reader, request["size"])
-        meta = {"file": keys.file_id(path), "path": str(path), "data": str(data)}
+        meta = {"file": keys.file_id(path), "path": str(path), "data": str(data),
+                "skip_bootloader": skip_bootloader}
         if self._remote.cache_enabled:
             meta.update(self._registry().select(path))
 

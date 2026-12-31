@@ -14,7 +14,9 @@ else:
     import transfer as t
 
 
-async def compile_remote(config, log=print):
+async def compile_remote(config, log=print, *, skip_bootloader=False):
+    if type(skip_bootloader) is not bool:
+        raise ValueError("Invalid compile option")
     scoped = os.environ.get("ESPHOME_DATA_DIR")
     subdir = None
     if scoped and Path(scoped) != t.ROOT.parent:
@@ -26,7 +28,8 @@ async def compile_remote(config, log=print):
         log(c.LOG_PREFIX + "Requesting build…")
         # The local session enforces start and transfer limits after dequeue.
         # A queued job may outlive several builds. The socket closes on exit.
-        await c.send(writer, {"command": "compile", "path": str(path)})
+        await c.send(writer, {"command": "compile", "path": str(path),
+                              "skip_bootloader": skip_bootloader})
         while True:
             msg = await c.receive(reader, None)
             if msg.get("event") == "log":
@@ -116,11 +119,14 @@ def main(args):
     if args == ["--version-mismatch"]:
         print("Use the same ESPHome version in Device Builder, the bridge and the workflow.")
         return 1
-    if len(args) != 2 or args[0] != "--compile":
+    if (len(args) not in (2, 3) or args[0] != "--compile" or
+            args[2:] not in ([], ["--skip-bootloader"])):
         print("The bridge supports one full firmware build at a time.")
         return 1
     try:
-        return asyncio.run(compile_remote(Path(args[1]).absolute(), lambda line: print(line, flush=True)))
+        return asyncio.run(compile_remote(
+            Path(args[1]).absolute(), lambda line: print(line, flush=True),
+            skip_bootloader=args[2:] == ["--skip-bootloader"]))
     except Exception as exc:
         print(f"{c.LOG_PREFIX}No firmware received ({type(exc).__name__}). "
               "Check the add-on, ESPHome versions and project path.")

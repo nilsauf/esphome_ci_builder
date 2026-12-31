@@ -23,7 +23,8 @@ async def fake_runner(reader, writer):
         if request == {"command": "ping"}:  # Docker can probe during this fixture.
             await c.send(writer, {"event": "pong"})
             return
-        assert request == {"command": "compile", "path": "sample/device/test.yaml"}
+        assert request == {"command": "compile", "path": "sample/device/test.yaml",
+                           "skip_bootloader": False}
         await c.send(writer, {"event": "send"})
         job = await c.receive(reader)
         with tempfile.TemporaryDirectory() as tmp:

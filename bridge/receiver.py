@@ -21,7 +21,10 @@ def redirect(argv):
         return argv
     if command.action in ("clean", "clean-all"):
         return [sys.executable, ADAPTER, "--mirror-clean", *map(os.fsdecode, argv)]
-    return [sys.executable, ADAPTER, "--" + command.action, *map(str, command.paths)]
+    forwarded = [sys.executable, ADAPTER, "--" + command.action, *map(str, command.paths)]
+    if command.skip_bootloader:
+        forwarded.append("--skip-bootloader")
+    return forwarded
 
 
 class Child(subprocess.Popen):

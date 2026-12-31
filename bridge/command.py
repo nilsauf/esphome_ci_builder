@@ -32,6 +32,7 @@ def _entry(words):
 class ESPHomeCommand:
     action: Literal["compile", "clean", "clean-all", "unsupported", "version-mismatch"]
     paths: tuple[Path, ...] = ()
+    skip_bootloader: bool = False
 
     @classmethod
     def parse(cls, argv):
@@ -67,7 +68,8 @@ class ESPHomeCommand:
             return None
         if any("/.remote_builds/venvs/" in arg for arg in words[:start]):
             return cls("version-mismatch")
-        if verb != "compile" or len(args) != 1 or args[0].startswith("-") or (
-                Path(args[0]).suffix.lower() not in (".yaml", ".yml")):
+        if (verb != "compile" or not args or args[0].startswith("-") or
+                Path(args[0]).suffix.lower() not in (".yaml", ".yml") or
+                args[1:] not in ([], ["--skip-bootloader"])):
             return cls("unsupported")
-        return cls("compile", (Path(args[0]),))
+        return cls("compile", (Path(args[0]),), args[1:] == ["--skip-bootloader"])
