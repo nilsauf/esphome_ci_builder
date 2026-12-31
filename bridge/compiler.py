@@ -144,9 +144,23 @@ def main(args):
         phase = next((note.removeprefix("Build phase: ")
                       for note in getattr(exc, "__notes__", ())
                       if note.startswith("Build phase: ")), None)
+        package_detail = None
+        if phase == "packaging the project":
+            package_detail = {
+                "Missing or redirected directory":
+                    "The project directory is missing or resolves outside its expected path.",
+                "Link in project":
+                    "A project file is a symbolic link or has multiple hard links.",
+                "Project too large":
+                    "The project exceeds the file-count or size limit.",
+                "Invalid build payload":
+                    "No eligible project files were found.",
+            }.get(str(exc))
         if phase:
             print(f"{c.LOG_PREFIX}No firmware received while {phase} "
                   f"({type(exc).__name__}). Check the add-on, ESPHome versions and project path.")
+            if package_detail:
+                print(f"{c.LOG_PREFIX}{package_detail}")
         else:
             print(f"{c.LOG_PREFIX}No firmware received ({type(exc).__name__}). "
                   "Check the add-on, ESPHome versions and project path.")
