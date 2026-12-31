@@ -106,6 +106,8 @@ class Options(unittest.TestCase):
         self.assertEqual(param["type"], "number")
         self.assertEqual(int(param["default"]), BuildOptions().job_minutes)
         expression = flow["jobs"]["builder"]["timeout-minutes"]
+        # GitHub can pass a numeric dispatch input as text. Convert the entire result.
+        self.assertRegex(expression, r"^\$\{\{\s*fromJSON\(.+\)\s*\}\}$")
         self.assertIn("inputs.job_timeout_minutes", expression)
         for n in (5, 25, 60):
             opts = BuildOptions(build_timeout_minutes=n)
