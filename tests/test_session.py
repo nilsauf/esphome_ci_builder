@@ -203,7 +203,7 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
     async def run_job(self, run, args):
         return await runner.run_build(
             gh.GitHub("test/esp", "workflow"), int(args["release_id"]), args["channel"],
-            args["bridge_public"], run, self.image, args["use_cache"])
+            args["bridge_public"], run, self.image, args["use_cache"] == "true")
 
     async def fake_compile(self, build, path, logs, subdir, *, skip_bootloader=False):
         incoming = build.directory / t.ROOT.relative_to("/config")
@@ -603,7 +603,7 @@ class Sessions(SimulatedGitHub):
         self.proceed.set()
         self.assertEqual(await job, 0)
         self.assertEqual(await self.wait_runner(), 0)
-        self.assertEqual(self.inputs[0]["job_timeout_minutes"], 70)
+        self.assertEqual(self.inputs[0]["job_timeout_minutes"], "70")
         self.assertNotIn("options", self.inputs[0])
         self.assertEqual(self.intervals, [16])
         self.assertIn("CCACHE_MAXSIZE=128M", self.container_args[0])
