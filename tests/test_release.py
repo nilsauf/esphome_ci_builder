@@ -1,16 +1,13 @@
 """Exercise the public release workflow without registry or GitHub access."""
-from io import BytesIO
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from zipfile import ZipFile
 
 import yaml
 
-from bridge import repo_template
 from builder_repo import Publisher, commit, copy_source, git, init_repo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,10 +25,6 @@ class Release(unittest.TestCase):
         matrix = jobs["build"]["strategy"]["matrix"]["include"]
         self.assertEqual({row["arch"].replace("arm64", "aarch64") for row in matrix}, set(CONFIG["arch"]))
         self.assertIn("build", jobs["publish"]["needs"])
-        with ZipFile(BytesIO(repo_template.download())) as archive:
-            for path in (".github/workflows/release.yml", ".github/scripts/publish_app.sh", "repository.yaml"):
-                self.assertNotIn(path, archive.namelist())
-            self.assertNotIn("image", yaml.safe_load(archive.read("bridge/config.yaml")))
 
     def test_only_trusted_main_publications_use_the_template_credential(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/publish-template.yml").read_text())

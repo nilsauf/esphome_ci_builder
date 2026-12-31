@@ -13,7 +13,7 @@ from pathlib import Path
 
 from aiohttp import ClientSession, ClientTimeout, web
 if __package__:
-    from . import common as c, transfer as t, cache_keys as keys, repo_template
+    from . import common as c, transfer as t, cache_keys as keys
     from .common import Problem
     from .dashboard import Dashboard, ingress_port
     from .remote import Remote
@@ -25,7 +25,6 @@ else:
     import common as c
     import transfer as t
     import cache_keys as keys
-    import repo_template
     from common import Problem
     from dashboard import Dashboard, ingress_port
     from remote import Remote
@@ -211,13 +210,6 @@ class Bridge:
             name, mime = assets[request.path]
             return web.Response(text=Path(__file__).with_name(name).read_text(),
                                 content_type=mime, headers=headers)
-        if request.method == "GET" and request.path == "/esphome-build-repo.zip":
-            try:
-                contents = await asyncio.to_thread(repo_template.download)
-            except (OSError, ValueError):
-                raise web.HTTPServiceUnavailable(text="Template missing. Rebuild the entire add-on.")
-            headers["Content-Disposition"] = 'attachment; filename="esphome-build-repo.zip"'
-            return web.Response(body=contents, content_type="application/zip", headers=headers)
         if request.method == "GET" and request.path == "/history":
             return web.json_response({"items": self.history.completed(), "revision": self.history.revision},
                                      headers=headers)

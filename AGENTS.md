@@ -10,7 +10,7 @@ Use US English throughout this repository. This includes documentation, dashboar
 
 - `bridge/` is the Home Assistant add-on and its Docker build context. `app.py` handles Ingress and receiver startup. `session.py` manages one build at a time. `remote.py` coordinates GitHub requests and the transfer of encrypted assets.
 - `bridge/index.html`, `bridge/ui.js`, and `bridge/ui.css` implement the dashboard. Use relative URLs for Ingress, render dynamic values as text, and keep the CSRF check on state-changing requests.
-- `.github/workflows/esphome-remote.yml` starts a fresh GitHub-hosted runner per build. `runner.py` and `build_cache.py` run the compiler and manage its workspace. `.github/actions/remote/` integrates the GitHub cache.
+- `.github/workflows/esphome-remote.yml` supports existing private repositories. New private copies use the workflow from `.github/template/` to fetch the builder commit in `builder.lock`. Both start a fresh GitHub-hosted runner per build. `runner.py` and `build_cache.py` run the compiler and manage its workspace. `.github/actions/remote/` integrates the GitHub cache.
 - `README.md` describes setup and architecture. `bridge/DOCS.md` is the standalone guide that Home Assistant displays. Keep both in sync with the dashboard and `bridge/translations/en.yaml`.
 
 ## Behavior to preserve
@@ -22,12 +22,11 @@ Use US English throughout this repository. This includes documentation, dashboar
 
 ## Template and verification
 
-The downloadable repository combines installed add-on files with `bridge/repo-assets.zip`. When adding or removing files, check the `PROJECT` and `ADDON` lists in `bridge/repo_template.py`, the Dockerfile's `COPY` instructions, and the setup guide's Git commands. Regenerate the archive after editing a file in `PROJECT`, including tests and this document.
+Build the add-on directly from `bridge/`. Check the Dockerfile's `COPY` instructions when runtime files change. Review the GitHub template in `.github/template/` and `.github/scripts/`. Publish only `.github/workflows/esphome-remote.yml`, `.github/workflows/update-builder.yml`, `builder.lock`, `README.md`, and `LICENSE`. See [.github/scripts/README.md](.github/scripts/README.md) for compatibility checks, publication, and retries.
 
 Run these commands from the repository root with Python 3.11 or later, aiohttp, cryptography, PyYAML, Node.js, Git, GNU tar, jq, and zstd available.
 
 ```sh
-python3 -B bridge/repo_template.py
 python3 -B -W error::ResourceWarning -m unittest discover -s tests -v
 node tests/ui.cjs
 node tests/cache_action.cjs

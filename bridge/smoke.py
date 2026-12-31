@@ -49,7 +49,6 @@ async def test_image():
     b = app.Bridge({})
     assert not b.listen_lan
     app.DATA.mkdir(mode=0o700, exist_ok=True)
-    assert app.repo_template.download()
     assert await health_status() == 1
     async with asynccontextmanager(b.lifetime)(None):
         assert await health_status() == 0

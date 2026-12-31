@@ -37,7 +37,6 @@ jobs:
           if git diff --quiet -- bridge/Dockerfile; then
             exit 0
           fi
-          python3 -B bridge/repo_template.py
           git diff --check
           echo "version=$tag" >> "$GITHUB_OUTPUT"
 
@@ -53,15 +52,14 @@ jobs:
             bridge/remote.py
             bridge/DOCS.md
             README.md
-            bridge/repo-assets.zip
           commit-message: Update ESPHome to ${{ steps.release.outputs.version }}
           title: Update ESPHome to ${{ steps.release.outputs.version }}
           body: |
-            Updates the add-on and remote builds to [ESPHome ${{ steps.release.outputs.version }}](https://github.com/esphome/esphome/releases/tag/${{ steps.release.outputs.version }}) and refreshes the downloadable template.
+            Updates the add-on and remote builds to [ESPHome ${{ steps.release.outputs.version }}](https://github.com/esphome/esphome/releases/tag/${{ steps.release.outputs.version }}).
 
             Review the test results and confirm that Device Builder has a matching release before merging.
-            If you installed from the app store, check for a matching ESPHome CI Builder update as well.
-            After merging, update Device Builder and the add-on, then run the ESPHome Remote Build self-test. Rebuild the add-on for a local installation.
+            The template publisher waits for a compatible add-on release before selecting the new image.
+            Once available, update Device Builder and the add-on, review the private builder update, and run the ESPHome Remote Build self-test.
 
   # Pushes with GITHUB_TOKEN do not trigger the usual branch tests.
   dispatch-tests:

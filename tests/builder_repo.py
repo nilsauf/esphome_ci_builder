@@ -9,8 +9,6 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
-from bridge.repo_template import ADDON
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -34,7 +32,14 @@ def commit(repo, message):
 def copy_source(repo):
     # Never include local settings or build data in a test commit.
     for name in (
-        "runner.py", "build_cache.py", "examples/probe.yaml", "LICENSE",
+        "runner.py", "build_cache.py", "examples/probe.yaml", "LICENSE", "README.md",
+        "bridge/config.yaml", "bridge/DOCS.md", "bridge/Dockerfile",
+        "bridge/app.py", "bridge/cache_keys.py", "bridge/cache_overview.py", "bridge/command.py",
+        "bridge/common.py", "bridge/compiler.py", "bridge/dashboard.py", "bridge/exchange.py",
+        "bridge/github_api.py", "bridge/healthcheck.py", "bridge/history.py", "bridge/receiver.py",
+        "bridge/remote.py", "bridge/session.py", "bridge/settings.py", "bridge/smoke.py", "bridge/transfer.py",
+        "bridge/index.html", "bridge/ui.css", "bridge/ui.js",
+        ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
         ".github/actions/build/action.yml", ".github/actions/remote/action.yml",
         ".github/actions/remote/cache.cjs", ".github/actions/remote/main.cjs",
         ".github/workflows/esphome-remote.yml", ".github/scripts/builder_lock.py",
@@ -42,7 +47,7 @@ def copy_source(repo):
         ".github/scripts/publish_template.py",
         ".github/scripts/update_builder.py", ".github/template/bootstrap.yml",
         ".github/template/README.md", ".github/template/esphome-remote.yml",
-        ".github/template/update-builder.yml", *("bridge/" + path for path in ADDON),
+        ".github/template/update-builder.yml",
     ):
         source = ROOT / name
         if source.resolve() != source or not source.is_file():

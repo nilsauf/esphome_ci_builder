@@ -1,16 +1,15 @@
 """Run the selected checkout in a private job against the loopback GitHub API."""
 import asyncio
 from contextlib import suppress
-from io import BytesIO
 import os
 import signal
 import sys
 from unittest.mock import patch
-from zipfile import ZipFile
 
 import yaml
 
-from bridge import remote, repo_template
+from bridge import remote
+from builder_repo import ROOT, commit, copy_source, git, init_repo
 from test_session import SimulatedGitHub
 
 
@@ -35,7 +34,11 @@ set -eu
 echo "$*" >> "$RUNNER_TEMP/docker.log"
 case "$1" in
   pull|image) echo "fixture image" ;;
-  build) test -f "${!#}/smoke.py" ;;
+  build)
+    cd "${!#}"
+    test -f Dockerfile
+    python3 -B -c 'import app, compiler, receiver, smoke'
+    ;;
   run)
     if [[ $* == *ccache*--version ]]; then echo "ccache 4"; exit 0; fi
     if [[ $* == *esp-bridge:test* ]]; then
@@ -166,17 +169,21 @@ class BuilderSession(SimulatedGitHub):
 
 
 class Checkout(BuilderSession):
+    """Existing private repositories carry their own builder and have no builder.lock."""
+
+    workflow = ROOT / ".github/workflows/esphome-remote.yml"
+
     async def run_job(self, run, args):
         workspace = self.root / f"workspace-{run}"
-        with ZipFile(BytesIO(repo_template.download())) as archive:
-            flow = yaml.safe_load(archive.read(".github/workflows/esphome-remote.yml"))
-            steps = flow["jobs"]["builder"]["steps"]
-            checkout = next(step["with"] for step in steps if step.get("uses", "").startswith("actions/checkout@"))
-            self.assertEqual(checkout["ref"], "${{ github.sha }}")
-            for path in checkout["sparse-checkout"].splitlines():
-                for name in archive.namelist():
-                    if name.startswith(path.lstrip("/")):
-                        archive.extract(name, workspace / checkout["path"])
+        steps = yaml.safe_load(self.workflow.read_text())["jobs"]["builder"]["steps"]
+        checkout = next(step["with"] for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+        self.assertEqual(checkout["ref"], "${{ github.sha }}")
+        repo = workspace / checkout["path"]
+        init_repo(repo, self.default_branch)
+        copy_source(repo)
+        revision = commit(repo, "Existing private builder")
+        git(repo, "sparse-checkout", "set", "--no-cone", *checkout["sparse-checkout"].splitlines())
+        git(repo, "checkout", "-q", "--detach", revision)
         action = next(step["uses"] for step in steps if step.get("uses", "").startswith("./"))
         return await self.run_builder(workspace, run, args, action)
 
@@ -210,5 +217,4 @@ class Checkout(BuilderSession):
         self.assertFalse(self.releases)
 
     async def test_manual_defaults_run_transfer_receiver_and_cold_warm_probe(self):
-        with ZipFile(BytesIO(repo_template.download())) as archive:
-            await self.run_self_test(archive.read(".github/workflows/esphome-remote.yml"))
+        await self.run_self_test(self.workflow.read_text())

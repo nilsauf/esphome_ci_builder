@@ -1,15 +1,14 @@
-"""Exercise the update and image selection steps in a downloaded repository."""
-from io import BytesIO
+"""Exercise the ESPHome update and image selection steps in a source checkout."""
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from zipfile import ZipFile
 
 import yaml
 
-from bridge import remote, repo_template
+from bridge import remote
+from builder_repo import copy_source, git, init_repo
 
 
 class ESPHomeUpdate(unittest.TestCase):
@@ -18,17 +17,16 @@ class ESPHomeUpdate(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.workspace = Path(tmp.name)
         self.repo = self.workspace / "builder"
-        with ZipFile(BytesIO(repo_template.download())) as archive:
-            archive.extractall(self.repo)
+        init_repo(self.repo)
+        copy_source(self.repo)
         self.files = ["bridge/Dockerfile", "bridge/remote.py", "README.md", "bridge/DOCS.md"]
         for name in self.files:
             path = self.repo / name
             path.write_text(path.read_text().replace(remote.IMAGE, "ghcr.io/esphome/esphome:2026.9.9"))
-        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
-        subprocess.run(["git", "add", "."], cwd=self.repo, check=True)
+        git(self.repo, "add", ".")
         workflow = yaml.safe_load((self.repo / ".github/workflows/update-esphome.yml").read_text())
         self.steps = {step["id"]: step for step in workflow["jobs"]["update"]["steps"] if "id" in step}
-        self.output = self.repo / "output"
+        self.output = self.workspace / "output"
 
     def run_update(self, tag, check=True):
         # Substitute only the GitHub release lookup. Run the actual workflow commands.
@@ -38,18 +36,16 @@ class ESPHomeUpdate(unittest.TestCase):
                               capture_output=True, text=True)
 
     def changed(self):
-        return subprocess.check_output(["git", "diff", "--name-only"], cwd=self.repo, text=True).splitlines()
+        return git(self.repo, "ls-files", "--modified", "--others").splitlines()
 
-    def test_update_refreshes_template_and_runner_image(self):
+    def test_update_changes_only_the_image_pins_and_guides(self):
         self.run_update("2026.10.0")
         image = "ghcr.io/esphome/esphome:2026.10.0"
         self.assertEqual(self.output.read_text(), "version=2026.10.0\n")
-        self.assertCountEqual(self.changed(), self.files + ["bridge/repo-assets.zip"])
+        self.assertCountEqual(self.changed(), self.files)
         self.assertCountEqual(self.changed(), self.steps["pr"]["with"]["add-paths"].splitlines())
         for name in self.files:
             self.assertIn(image, (self.repo / name).read_text())
-        with ZipFile(self.repo / "bridge/repo-assets.zip") as archive:
-            self.assertEqual(archive.read("README.md"), (self.repo / "README.md").read_bytes())
 
         workflow = yaml.safe_load((self.repo / ".github/workflows/esphome-remote.yml").read_text())
         steps = workflow["jobs"]["builder"]["steps"]

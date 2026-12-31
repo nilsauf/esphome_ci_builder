@@ -23,7 +23,9 @@ For a new setup, install the **latest ESPHome CI Builder add-on**. Leave `reposi
 <details>
 <summary>Install a local copy for development</summary>
 
-Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esphome_ci_builder/` on Home Assistant OS. If you copied the public source tree, remove the top-level `image` line from the local copy of `config.yaml` to build your changes. Older installations use `/addons` for local apps. In the app store, select **⋮ → Check for updates**, then install **ESPHome CI Builder** under **Local apps**. Stop any other copy before starting this one so the ports are available.
+1. From a checkout of [the public source repository](https://github.com/nilsauf/esphome_ci_builder), copy the contents of `bridge/` to `/local_apps/esphome_ci_builder/` on Home Assistant OS. Older installations use `/addons` for local apps.
+2. Remove the top-level `image` line from the local copy of `config.yaml` so Home Assistant builds your changes. Keep it in the public source repository.
+3. In the app store, select **⋮ → Check for updates**, then install **ESPHome CI Builder** under **Local apps**. Stop any other copy before starting this one so the ports are available.
 
 </details>
 
@@ -252,9 +254,9 @@ See the [changelog](https://github.com/nilsauf/esphome_ci_builder/blob/main/brid
 
 ### Publish the app
 
-Home Assistant discovers the app through `repository.yaml` and `bridge/config.yaml` on the public repository's default branch. The private template omits the store manifest, release workflow, and publishing script.
+Home Assistant discovers the app through `repository.yaml` and `bridge/config.yaml` on the public repository's default branch. The store manifest, release workflow, and publishing script stay in the public source repository.
 
-1. Update `version` in `bridge/config.yaml`, the dashboard footer, and both guides. Add an entry at the top of `bridge/CHANGELOG.md` under `## X.Y.Z`. Refresh the template and run the tests below.
+1. Update `version` in `bridge/config.yaml`, the dashboard footer, and both guides. Add an entry at the top of `bridge/CHANGELOG.md` under `## X.Y.Z`. Run the tests below.
 2. A push changing `bridge/config.yaml` on `main` starts **Release ESPHome CI Builder**. The workflow validates the configuration, runs the test suite, then builds and tests the receiver on native amd64 and arm64 runners. It uses the repository's workflow token with package and release write permissions.
 3. On the first run, open the GitHub package settings for `esphome_ci_builder` and set visibility to **Public** once the candidates appear. If the anonymous access check failed, rerun the failed job. The workflow publishes both architectures under `ghcr.io/nilsauf/esphome_ci_builder:X.Y.Z` and creates a GitHub release tagged `vX.Y.Z`. Experimental builds are prereleases.
 4. Verify a fresh install and an update in Home Assistant OS. Home Assistant can see the new version before GHCR has the image. If the download fails, check the release job and package visibility before retrying. Retry the original run after an interruption. Use a new version for code changes.
@@ -277,15 +279,9 @@ Home Assistant discovers the app through `repository.yaml` and `bridge/config.ya
 | `bridge/command.py` and `bridge/compiler.py` | Validate the program, subcommand, and arguments in `ESPHomeCommand.parse()` before forwarding an ESPHome command. |
 | `bridge/dashboard.py` | Manage the local WebSocket and job acknowledgment in `Dashboard.request_compile()`. Retry only before sending a request. |
 
-### Refresh the repository template
+### Publish the builder template
 
-The add-on serves an archive assembled from an explicit list of installed files and `bridge/repo-assets.zip`. The inner archive contains approved sources outside the add-on's Docker build context. Review new files for secrets before adding them to `bridge/repo_template.py`. After changing those sources, including the workflow, runner, tests, or root documentation, regenerate the archive.
-
-```sh
-python3 -B bridge/repo_template.py
-```
-
-The template test compares the downloaded files with the source tree. Rebuild the add-on to serve an updated template. See [AGENTS.md](AGENTS.md) for the repository conventions.
+Review template changes in `.github/template/` and `.github/scripts/`. After successful push tests on `main` or a successful add-on release, **Publish builder template** selects the newest tested builder compatible with the published add-on. It publishes only the two workflows, `builder.lock`, `README.md`, and `LICENSE`. See the [maintainer guide](.github/scripts/README.md) for setup, preview, and independent retries.
 
 ### Run offline tests
 
@@ -299,6 +295,13 @@ git diff --check
 ```
 
 The tests simulate the GitHub API on a local HTTP server, GitHub caching, and compilation. They use local connections, real keys, encrypted packages, and temporary directories. The Unix socket tests can fall back to TCP loopback in restricted environments. Python and JavaScript share the cases in `tests/cache_keys.json` to keep key generation and deletion filters consistent.
+
+To test the add-on image locally, build it directly from the source checkout and run the receiver test in a fresh container. Docker needs the pinned ESPHome base image.
+
+```sh
+docker build --tag esp-bridge:test bridge
+docker run --rm --network none --entrypoint python3 esp-bridge:test /app/smoke.py
+```
 
 ## Reference documentation
 

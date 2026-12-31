@@ -98,10 +98,16 @@ class BuilderTemplate(PinnedSession):
             return await self.run_steps(document["jobs"]["update"], sha, Path(tmp) / "workspace")
 
     async def test_build_and_review_updates_in_an_independent_copy(self):
-        self.assertCountEqual(git(self.private, "ls-files").splitlines(), [
+        files = git(self.private, "ls-files").splitlines()
+        self.assertCountEqual(files, [
             ".github/workflows/esphome-remote.yml", ".github/workflows/update-builder.yml",
             "builder.lock", "README.md", "LICENSE",
         ])
+        for name in files:
+            content = (self.private / name).read_text()
+            for value in (self.publisher.env["GH_TOKEN"], self.publisher.env["TEMPLATE_TOKEN"],
+                          self.bridge.remote.api.token, self.bridge.csrf, self.cfg.with_name("secret.yaml").read_text()):
+                self.assertNotIn(value, content, name)
         self.assertEqual((self.private / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
         self.assertIn(f"/blob/{self.initial}/examples/probe.yaml", (self.private / "README.md").read_text())
         self.assertEqual(json.loads((self.private / "builder.lock").read_text()),
