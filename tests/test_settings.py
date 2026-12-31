@@ -129,7 +129,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(remote.github.await_args_list[1], call("GET","workflows/team-build.yaml"))
         method, path, body = remote.github.await_args.args
         self.assertEqual((method, path), ("POST", "workflows/team-build.yaml/dispatches"))
-        self.assertEqual(body["inputs"]["job_timeout_minutes"], 80)
+        self.assertEqual(body["inputs"]["job_timeout_minutes"], "80")
+        self.assertEqual(body["return_run_details"], True)
         self.assertEqual(body["ref"], "stable")
 
     async def test_incompatible_workflow_explains_upgrade(self):
