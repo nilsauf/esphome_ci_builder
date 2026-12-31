@@ -1,5 +1,10 @@
 # ESPHome CI Builder changelog
 
+## 0.12.0
+
+- The add-on no longer serves a repository ZIP. For a new setup, choose **Create build repository** in **Settings** to use the GitHub template. Existing private repositories and custom workflows need no changes.
+- For local development, build the add-on directly from `bridge/` in the public source checkout. Remove the `image` line from your local copy of `config.yaml` so Home Assistant builds your changes.
+
 ## 0.11.2
 
 - Set up a private build repository and a limited GitHub token in your browser. The guide opens on first start and stays available in **Settings**.
