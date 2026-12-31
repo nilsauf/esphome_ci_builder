@@ -90,9 +90,9 @@ Device Builder, the add-on, and the remote build must use the same ESPHome versi
 
 In a new template copy, **Check for builder updates** runs daily. To check now, select **Actions → Check for builder updates → Run workflow** on the default branch. The workflow uses GitHub's built-in token. To allow proposals, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. Builds and manual self-tests work with this setting off.
 
-The workflow opens or refreshes one pull request to change `builder.lock`. Review the commit comparison and required add-on and ESPHome versions. Your current builder stays in use until you merge. The workflow never approves or merges an update. If the check reports a new workflow version, follow **Manual workflow changes** in the private README.
+The workflow opens or refreshes one pull request to change `builder.lock`. Review the commit comparison. Your current builder stays in use until you merge. The workflow never approves or merges an update. If the check reports a new workflow version, follow **Manual workflow changes** in the private README.
 
-When ready, merge the update and install matching versions of Device Builder and ESPHome CI Builder. Repeat the self-test and manual downloads using the probe linked in the pull request. Existing repositories keep their own update process.
+Before merging, check that the installed ESPHome CI Builder add-on and the ESPHome version in Device Builder match the versions listed in the pull request. After merging, repeat the self-test and both manual downloads using the probe linked in the pull request. Existing repositories keep their own update process.
 
 ## Dashboard
 

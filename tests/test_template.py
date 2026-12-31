@@ -94,8 +94,8 @@ class Template(unittest.IsolatedAsyncioTestCase):
         version = yaml.safe_load((ROOT / "bridge/config.yaml").read_text())["version"]
         self.assertEqual(links["examples/probe.yaml"],
                          f"https://github.com/nilsauf/esphome_ci_builder/blob/v{version}/examples/probe.yaml")
-        docs = (ROOT / "bridge/DOCS.md").read_text()
-        for guide in (home, docs, (ROOT / "README.md").read_text()):
+        guides = ((ROOT / "bridge/DOCS.md").read_text(), (ROOT / "README.md").read_text())
+        for guide in (home, *guides):
             after_check = guide.split("Check GitHub", 1)[1]
             self.assertRegex(after_check, "first remote build.*add-on token.*write access")
             for step in ("Open workflow", "Run workflow", "default branch", "release_id", "channel",
@@ -104,7 +104,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
             for step in ("latest ESPHome CI Builder add-on", "Only select repositories",
                          "Actions → Read and write", "Contents → Read and write", "Install → Manual download"):
                 self.assertIn(step, guide)
-        for guide in (docs, (ROOT / "README.md").read_text()):
+        for guide in guides:
             for label in ("Create build repository", "Create GitHub token", "examples/probe.yaml"):
                 self.assertIn(f"[{label}]({links[label]})", guide)
             self.assertNotIn("GitHub Desktop", guide)

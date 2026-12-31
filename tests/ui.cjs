@@ -106,6 +106,11 @@ function setupLink(label) {
   assert.match(link[1],/rel="[^"]*\bnoreferrer\b/);
   return new URL(link[1].match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'));
 }
+function assertSetupForm(label,endpoint,parameters) {
+  const formUrl=setupLink(label);
+  assert.equal(formUrl.origin+formUrl.pathname,endpoint);
+  assert.deepEqual(Object.fromEntries(formUrl.searchParams),parameters);
+}
 
 (async () => {
   start();
@@ -263,9 +268,7 @@ function setupLink(label) {
   await flush();
   assert.equal(els.setup.open,true);
   assert.equal(els.setup.parent,els.setupHome);
-  const create=setupLink('Create build repository');
-  assert.equal(create.origin+create.pathname,'https://github.com/new');
-  assert.deepEqual(Object.fromEntries(create.searchParams),{
+  assertSetupForm('Create build repository','https://github.com/new',{
     template_owner:'nilsauf',template_name:'esphome_ci_builder_template',
     name:'esphome-build',visibility:'private'
   });
@@ -285,9 +288,7 @@ function setupLink(label) {
   assert.equal(els.setup.open,false);
   assert.equal(els.setup.parent,els.setupSettings);
   assert.equal(els.settings.hidden,false);
-  const token=setupLink('Create GitHub token');
-  assert.equal(token.origin+token.pathname,'https://github.com/settings/personal-access-tokens/new');
-  assert.deepEqual(Object.fromEntries(token.searchParams),{
+  assertSetupForm('Create GitHub token','https://github.com/settings/personal-access-tokens/new',{
     name:'ESPHome CI Builder',actions:'write',contents:'write'
   });
   assert.match(guide,/Only select repositories/);
