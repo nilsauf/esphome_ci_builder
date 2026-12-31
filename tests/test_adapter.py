@@ -99,7 +99,11 @@ class CommandScope(unittest.TestCase):
         args = ["/env/bin/python3.13", "-u", "-m", "esphome.__main__",
                 "-s", "key", "clean-all", "--dashboard", "compile", "lamp.yaml"]
         self.assertEqual(receiver.redirect(args)[2:], ["--compile", "lamp.yaml"])
+        args = ["esphome", "--dashboard", "compile", "lamp.yaml", "--skip-bootloader"]
+        self.assertEqual(receiver.redirect(args)[2:],
+                         ["--compile", "lamp.yaml", "--skip-bootloader"])
         for args in (["compile", "--only-generate", "a.yaml"],
+                     ["compile", "a.yaml", "--unexpected"],
                      ["compile", "a.yaml", "b.yaml"], ["analyze-memory", "a.yaml"]):
             self.assertEqual(receiver.redirect(["esphome", *args])[2:], ["--unsupported"])
 
@@ -201,3 +205,9 @@ class AdapterIntegration(unittest.TestCase):
                 self.assertEqual(compiler.main(argv[2:]), 0)
                 build.assert_awaited_once()
                 self.assertEqual(build.await_args.args[0], path)
+        with patch.object(compiler, "compile_remote", AsyncMock(return_value=0)) as build:
+            argv = receiver.redirect(["esphome", "--dashboard", "compile", str(path),
+                                      "--skip-bootloader"])
+            self.assertEqual(compiler.main(argv[2:]), 0)
+            build.assert_awaited_once()
+            self.assertTrue(build.await_args.kwargs["skip_bootloader"])

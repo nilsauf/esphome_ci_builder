@@ -21,7 +21,9 @@ class StartupError(Exception):
     """Fixed diagnostic with no data from ESPHome's private console."""
 
 
-def compile_args(name, build, path, subdir=None):
+def compile_args(name, build, path, subdir=None, *, skip_bootloader=False):
+    if type(skip_bootloader) is not bool:
+        raise Problem("Invalid compile option.")
     config, _, data = t.project(path, subdir)
     # Match the absolute paths referenced by the receiver and idedata.json.
     return ["docker", "run", "--rm", "--name", name,
@@ -33,7 +35,8 @@ def compile_args(name, build, path, subdir=None):
             "-e", f"ESPHOME_DATA_DIR={t.ROOT / data}",
             *build.mounts(),
             "--entrypoint", "esphome", os.environ["ESP_IMAGE"],
-            "compile", str(t.ROOT / config)]
+            "compile", str(t.ROOT / config),
+            *(["--skip-bootloader"] if skip_bootloader else [])]
 
 
 class Logs:
@@ -76,20 +79,22 @@ class Logs:
             await self.flush()
         await self.flush()
 
-    async def compile(self, build, path, data):
+    async def compile(self, build, path, data, *, skip_bootloader=False):
         self.write(b"ESPHome compile\n")
         pump = asyncio.create_task(self.pump())
         try:
-            return await docker_compile(build, path, self, data)
+            return await docker_compile(build, path, self, data,
+                                        skip_bootloader=skip_bootloader)
         finally:
             self.done.set()
             await pump
 
 
-async def docker_compile(build, path, logs, subdir):
+async def docker_compile(build, path, logs, subdir, *, skip_bootloader=False):
     name = "esphome-" + secrets.token_hex(6)
     proc = await asyncio.create_subprocess_exec(
-        *compile_args(name, build, path, subdir), stdout=asyncio.subprocess.PIPE,
+        *compile_args(name, build, path, subdir, skip_bootloader=skip_bootloader),
+        stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT, limit=1024*1024)
     try:
         while line := await proc.stdout.readline():
@@ -111,13 +116,17 @@ async def compile_job(link, cache, meta, blob):
     config, source, data = t.project(meta["path"], meta["data"])
     if keys.file_id(config) != meta["file"]:
         raise Problem("YAML identifier mismatch.")
+    skip_bootloader = meta.get("skip_bootloader", False)
+    if type(skip_bootloader) is not bool:
+        raise Problem("Invalid compile option.")
     async with cache.for_build(meta) as build:
         builds = build.directory / t.ROOT.relative_to("/config")
         await run_blocking(t.extract, blob, builds / source)
         if not (builds / config).is_file():
             raise Problem("Missing configuration.")
         logs = Logs(link, build.hits, build.options.log_interval_seconds)
-        rc = await logs.compile(build, str(config), str(data))
+        rc = await logs.compile(build, str(config), str(data),
+                                skip_bootloader=skip_bootloader)
         result = b"" if rc else await run_blocking(t.pack, builds / data, outputs=True)
         header = {"rc": rc, "logs": logs.count, "truncated": logs.truncated}
         await link.put(x.RESULT, x.encode(header, result))

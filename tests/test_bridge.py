@@ -83,6 +83,12 @@ class State(unittest.TestCase):
         self.assertNotIn("ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT", " ".join(args))
         self.assertEqual(args[-2],"compile")
         self.assertTrue(args[-1].endswith("/.remote_builds/peer/dev/dev.yaml"))
+        self.assertNotIn("--skip-bootloader", args)
+        args = runner.compile_args("example", build, "peer/dev/dev.yaml",
+                                   skip_bootloader=True)
+        self.assertEqual(args[-3], "compile")
+        self.assertTrue(args[-2].endswith("/.remote_builds/peer/dev/dev.yaml"))
+        self.assertEqual(args[-1], "--skip-bootloader")
         self.assertIn("ESPHOME_DATA_DIR=/config/esp-bridge/.esphome/.remote_builds/peer/.esphome", args)
         self.assertNotIn("--privileged", args)
         self.assertNotIn("GITHUB_TOKEN", " ".join(args))

@@ -57,6 +57,7 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
         self.github_requests, self.github_responses = [], {}
         self.saved, self.releases, self.files, self.workers = {}, {}, {}, {}
         self.calls, self.warm, self.transfers, self.cancelled, self.inputs = [], [], [], [], []
+        self.skip_bootloader = []
         self.proceed, self.busy, self.sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
         self.proceed.set()
         self.fail_delete = self.fail_dispatch = self.no_runner = False
@@ -204,13 +205,14 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
             gh.GitHub("test/esp", "workflow"), int(args["release_id"]), args["channel"],
             args["bridge_public"], run, self.image, args["use_cache"])
 
-    async def fake_compile(self, build, path, logs, subdir):
+    async def fake_compile(self, build, path, logs, subdir, *, skip_bootloader=False):
         incoming = build.directory / t.ROOT.relative_to("/config")
         self.assertEqual((incoming/path).read_text(), "test config")
         self.assertEqual((incoming/path).with_name("secret.yaml").read_text(), "only this job")
         self.assertFalse((incoming/"abcd/other-device.yaml").exists())
         self.assertFalse(any(build.directory.rglob("identity.json")))
         self.calls.append(path)
+        self.skip_bootloader.append(skip_bootloader)
         self.container_args.append(build.mounts())
         tool = build.cache_dir / "idf/sdk"
         self.warm.append(tool.exists())
@@ -234,10 +236,11 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
         (out / "ignore.cpp").write_text("ignored")
         return 0
 
-    async def request(self, cfg=None, logs=None):
+    async def request(self, cfg=None, logs=None, *, skip_bootloader=False):
         output = [] if logs is None else logs
         async with asyncio.timeout(10):
-            return await compiler.compile_remote(cfg or self.cfg, output.append)
+            return await compiler.compile_remote(cfg or self.cfg, output.append,
+                                                 skip_bootloader=skip_bootloader)
 
     async def wait_runner(self):
         async with asyncio.timeout(5):
@@ -609,6 +612,11 @@ class Sessions(SimulatedGitHub):
         await self.wait_runner()
         self.assertFalse(self.transfers)
         self.assertEqual(self.bridge.status()["cache"], "Off")
+
+    async def test_skip_bootloader_reaches_the_runner(self):
+        self.assertEqual(await self.request(skip_bootloader=True), 0)
+        self.assertEqual(await self.wait_runner(), 0)
+        self.assertEqual(self.skip_bootloader, [True])
 
     async def test_runner_exception_after_success(self):
         self.assertEqual(await self.request(), 0)
