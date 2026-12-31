@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.12.4
+# ESPHome CI Builder 0.12.5
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -58,7 +58,7 @@ Select **Run workflow** and choose the default branch reported by the check. Lea
 1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. When both apps share the host network, use `127.0.0.1` and the displayed TCP port (default `16055`). For a separate trusted client, enable `listen_lan`, restart the app, and use the Home Assistant host's LAN address. Direct builds require loopback.
 2. Compare the fingerprints before entering the one-time key shown on **Overview**. Restart the unpaired add-on if the pairing window has closed.
 3. Wait for **Connected**. Enable automatic routing, select only this bridge as the active receiver, set the version policy to `exact_required`, and disable the local pool.
-4. Copy [examples/probe.yaml](https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.4/examples/probe.yaml) for this add-on into the top level of Device Builder. For the exact builder revision, use the probe linked in your new repository’s README or your latest merged builder update. Choose **Install → Manual download**. Confirm that ESPHome displays compiler output and the receiver accepts the firmware. **Never flash the probe.**
+4. Copy [examples/probe.yaml](https://github.com/nilsauf/esphome_ci_builder/blob/v0.12.5/examples/probe.yaml) for this add-on into the top level of Device Builder. For the exact builder revision, use the probe linked in your new repository’s README or your latest merged builder update. Choose **Install → Manual download**. Confirm that ESPHome displays compiler output and the receiver accepts the firmware. **Never flash the probe.**
 5. Wait for the GitHub workflow to finish saving its cache. Request a second manual download of the same YAML file. Check **Build cache** on **Overview** for the restored groups and compare both runs in GitHub Actions.
 
 ## Network access and upgrades

@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.5
+
+- Fixed packaging projects containing files with timestamps before 1980.
+
 ## 0.12.4
 
 - Added safe diagnostics for invalid and unsupported project paths, with a fallback for unclassified packaging errors.
