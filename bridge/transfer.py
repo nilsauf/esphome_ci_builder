@@ -62,7 +62,7 @@ def pack(folder, *, outputs=False, shared=False):
     buf = io.BytesIO()
     count = 0
     found = False
-    with ZipFile(buf, "w") as archive:
+    with ZipFile(buf, "w", strict_timestamps=False) as archive:
         for directory, dirs, names in os.walk(folder):
             base = Path(directory)
             if shared and base == folder:
