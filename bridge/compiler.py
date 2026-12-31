@@ -147,15 +147,19 @@ def main(args):
         package_detail = None
         if phase == "packaging the project":
             package_detail = {
+                "Invalid path":
+                    "A project path is empty, invalid, or exceeds the supported length.",
                 "Missing or redirected directory":
                     "The project directory is missing or resolves outside its expected path.",
+                "Unsafe path":
+                    "A project path contains an unsupported character or traversal component.",
                 "Link in project":
                     "A project file is a symbolic link or has multiple hard links.",
                 "Project too large":
                     "The project exceeds the file-count or size limit.",
                 "Invalid build payload":
                     "No eligible project files were found.",
-            }.get(str(exc))
+            }.get(str(exc), "The project contains an invalid or unsupported file entry.")
         if phase:
             print(f"{c.LOG_PREFIX}No firmware received while {phase} "
                   f"({type(exc).__name__}). Check the add-on, ESPHome versions and project path.")
