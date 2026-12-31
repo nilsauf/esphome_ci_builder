@@ -5,7 +5,7 @@ import unittest
 import io
 import zipfile
 
-from bridge import remote, app, receiver, transfer as t
+from bridge import remote, app, receiver, transfer as t, compiler
 
 
 class Adapter(unittest.TestCase):
@@ -33,6 +33,47 @@ class Adapter(unittest.TestCase):
             self.assertRaises(ValueError, t.project,name)
         for invalid in ("other/.esphome","../","/data","peer/wrong"):
             self.assertRaises(ValueError, t.project,"peer/dev/device.yaml",invalid)
+
+    def test_compile_errors_report_safe_phase(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        config = t.ROOT / "peer/device/lamp.yaml"
+        with patch.object(t, "project", side_effect=ValueError("private path")), \
+             redirect_stdout(output):
+            result = compiler.main(["--compile", str(config)])
+        self.assertEqual(result, 1)
+        self.assertIn("while validating the project path (ValueError)", output.getvalue())
+        self.assertNotIn("private path", output.getvalue())
+
+    def test_firmware_validation_errors_report_safe_phase(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        config = t.ROOT / "peer/device/lamp.yaml"
+        path, source, data = Path("peer/device/lamp.yaml"), Path("peer/device"), Path("peer/.esphome")
+        reader, writer = MagicMock(), MagicMock()
+        writer.drain = AsyncMock()
+        writer.wait_closed = AsyncMock()
+
+        async def run_blocking(fn, *args, **kwargs):
+            if fn is t.pack:
+                return b"project"
+            return fn(*args, **kwargs)
+
+        with patch.object(t, "project", return_value=(path, source, data)), \
+             patch.object(compiler.c, "run_blocking", side_effect=run_blocking), \
+             patch("asyncio.open_unix_connection", AsyncMock(return_value=(reader, writer))), \
+             patch.object(compiler.c, "send", AsyncMock()), \
+             patch.object(compiler.c, "receive", AsyncMock(side_effect=[
+                 {"event": "send"}, {"event": "result", "rc": 0, "size": 8}])), \
+             patch.object(t, "read_blob", AsyncMock(return_value=b"firmware")), \
+             patch.object(t.FirmwareStore, "publish", side_effect=ValueError("private path")), \
+             redirect_stdout(output):
+            result = compiler.main(["--compile", str(config)])
+        self.assertEqual(result, 1)
+        self.assertIn("while validating and installing firmware (ValueError)", output.getvalue())
+        self.assertNotIn("private path", output.getvalue())
 
     def test_paths_and_symlinks(self):
         with TemporaryDirectory() as tmp:
