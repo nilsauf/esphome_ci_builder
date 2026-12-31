@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.1
+
+- Forward ESPHome's `--skip-bootloader` compile option to the remote build so the requested firmware artifacts are produced.
+
 ## 0.12.0
 
 - The add-on no longer serves a repository ZIP. For a new setup, choose **Create build repository** in **Settings** to use the GitHub template. Existing private repositories and custom workflows need no changes.
