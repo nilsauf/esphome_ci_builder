@@ -2,7 +2,6 @@
 from html import unescape
 from pathlib import Path
 import re
-import shlex
 import secrets
 import subprocess
 import sys
@@ -14,9 +13,9 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 import yaml
 from bridge import app
+from builder_repo import ROOT, copy_bridge_runtime
 
 URL = "/esphome-build-repo.zip"
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def request(path, remote="172.30.32.2"):
@@ -86,14 +85,7 @@ class Template(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             # Use only files installed by Docker, with the flat imports used by the entrypoint.
             image = Path(tmp)
-            for line in (source / "Dockerfile").read_text().splitlines():
-                if not line.startswith("COPY ") or "--from=" in line:
-                    continue
-                args = shlex.split(line)
-                dest = image / args[-1]
-                dest.mkdir(parents=True, exist_ok=True)
-                for filename in args[1:-1]:
-                    (dest / Path(filename).name).write_bytes((source / filename).read_bytes())
+            copy_bridge_runtime(image)
             self.assertFalse(list(image.rglob("*.zip")))
             check = """
 import asyncio

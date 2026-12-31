@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -29,16 +31,34 @@ def commit(repo, message):
     return git(repo, "rev-parse", "HEAD")
 
 
+def source_file(name):
+    source = ROOT / name
+    if source.resolve() != source or not source.is_file():
+        raise ValueError(f"Missing or redirected builder file: {name}")
+    return source
+
+
+def copy_bridge_runtime(destination):
+    """Follow the Dockerfile's flat COPY list without including settings or build data."""
+    for line in source_file("bridge/Dockerfile").read_text().splitlines():
+        if not re.match(r"\s*COPY\s+", line, re.IGNORECASE):
+            continue
+        args = shlex.split(line)
+        if len(args) > 1 and args[1].startswith("--from="):
+            continue
+        if len(args) < 3 or args[-1] not in (".", "./"):
+            raise ValueError(f"Unsupported bridge COPY: {line}")
+        for name in args[1:-1]:
+            if not re.fullmatch(r"\w[\w.-]*\.(py|html|css|js)", name):
+                raise ValueError(f"Unexpected bridge runtime file: {name}")
+            shutil.copyfile(source_file(f"bridge/{name}"), destination / name)
+
+
 def copy_source(repo):
     # Never include local settings or build data in a test commit.
     for name in (
         "runner.py", "build_cache.py", "examples/probe.yaml", "LICENSE", "README.md",
         "bridge/config.yaml", "bridge/DOCS.md", "bridge/Dockerfile",
-        "bridge/app.py", "bridge/cache_keys.py", "bridge/cache_overview.py", "bridge/command.py",
-        "bridge/common.py", "bridge/compiler.py", "bridge/dashboard.py", "bridge/exchange.py",
-        "bridge/github_api.py", "bridge/healthcheck.py", "bridge/history.py", "bridge/receiver.py",
-        "bridge/remote.py", "bridge/session.py", "bridge/settings.py", "bridge/smoke.py", "bridge/transfer.py",
-        "bridge/index.html", "bridge/ui.css", "bridge/ui.js",
         ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
         ".github/actions/build/action.yml", ".github/actions/remote/action.yml",
         ".github/actions/remote/cache.cjs", ".github/actions/remote/main.cjs",
@@ -49,11 +69,9 @@ def copy_source(repo):
         ".github/template/README.md", ".github/template/esphome-remote.yml",
         ".github/template/update-builder.yml",
     ):
-        source = ROOT / name
-        if source.resolve() != source or not source.is_file():
-            raise ValueError(f"Missing or redirected builder file: {name}")
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, repo / name)
+        shutil.copyfile(source_file(name), repo / name)
+    copy_bridge_runtime(repo / "bridge")
 
 
 def render(repo, preview, destination):
