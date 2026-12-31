@@ -163,7 +163,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         b.remote.github = AsyncMock(return_value={"workflow_run_id":100})
         draft = github_api.Draft(b.remote.api, 42, "esp-build-" + "0"*32)
         await b.remote.dispatch("master", draft, "a"*64)
-        self.assertFalse(b.remote.github.await_args.args[2]["inputs"]["use_cache"])
+        self.assertEqual(b.remote.github.await_args.args[2]["inputs"]["use_cache"], "false")
         self.assertEqual(b.remote.github.await_args.args[2]["ref"],"master")
 
     async def test_no_public_dispatch(self):

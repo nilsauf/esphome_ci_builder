@@ -105,7 +105,8 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await b.remote.dispatch("main", draft, public), RID)
         b.remote.github.assert_awaited_once_with("POST", "workflows/esphome-remote.yml/dispatches",
             {"ref":"main", "inputs":{"channel":name, "release_id":"123",
-                                      "bridge_public":public, "use_cache":True, "job_timeout_minutes":45}})
+                                     "bridge_public":public, "use_cache":"true", "job_timeout_minutes":"45"},
+             "return_run_details":True})
         b.remote.github.return_value = {}
         with self.assertRaises(c.Problem):
             await b.remote.dispatch("main", draft, public)

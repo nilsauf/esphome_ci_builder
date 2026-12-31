@@ -78,11 +78,12 @@ class Remote:
 
     async def dispatch(self, branch, draft, public):
         inputs = {"release_id": str(draft.number), "channel": draft.name,
-                  "bridge_public": public, "use_cache": self.cache_enabled,
-                  "job_timeout_minutes": self.build.job_minutes}
+                  "bridge_public": public, "use_cache": str(self.cache_enabled).lower(),
+                  "job_timeout_minutes": str(self.build.job_minutes)}
         try:
             response = await self.github("POST", self.workflow + "/dispatches",
-                                         {"ref": branch, "inputs": inputs})
+                                         {"ref": branch, "inputs": inputs,
+                                          "return_run_details": True})
         except APIError as exc:
             if exc.status == 422:
                 raise Problem("GitHub HTTP 422. Check the workflow file and version. "
