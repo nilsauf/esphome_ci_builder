@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -111,6 +112,18 @@ class Adapter(unittest.TestCase):
                 with zipfile.ZipFile(data, "w") as archive:
                     archive.writestr(name, "invalid")
                 self.assertRaises(ValueError,t.extract,data.getvalue(),root/"out")
+
+    def test_pack_accepts_pre_1980_file_timestamps(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "config"
+            source.mkdir()
+            file = source / "device.yaml"
+            file.write_text("esphome:\n  name: probe\n")
+            os.utime(file, (0, 0))
+            payload = t.pack(source)
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                self.assertEqual(archive.getinfo("device.yaml").date_time[0], 1980)
 
     def test_result_replaces_only_current_build(self):
         with TemporaryDirectory() as tmp:
