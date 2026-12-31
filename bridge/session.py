@@ -1,6 +1,7 @@
 """Serialize local compiler calls. Every build owns its own GitHub run."""
 import asyncio
 from contextlib import asynccontextmanager, suppress
+import logging
 import time
 
 if __package__:
@@ -13,6 +14,8 @@ else:
     import cache_keys as keys
     from common import Problem
     from history import CHECKING
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Conflict(Problem):
@@ -66,6 +69,7 @@ class BuildSession:
         self._result = ""
         self._run_id = None
         self._message = "Waiting for Device Builder…"
+        _LOGGER.info("A direct build was requested from the add-on dashboard.")
         self._direct = asyncio.create_task(self._request(name))
 
     async def _request(self, name):
@@ -76,7 +80,9 @@ class BuildSession:
                     await asyncio.sleep(2)
                 if not self._jobs:
                     self._message = "Job submitted to ESPHome"
+                    _LOGGER.info("The direct build request was accepted by ESPHome.")
         except Exception as exc:
+            _LOGGER.warning("The direct build request failed (%s).", type(exc).__name__)
             self._result = str(exc) if isinstance(exc, Problem) else "ESPHome did not confirm the job."
             if not self._jobs:
                 self._message = "Direct build not confirmed"
@@ -125,6 +131,7 @@ class BuildSession:
                 raise Problem("Unknown command.")
             if command == "compile":
                 self._jobs.add(task)
+                _LOGGER.info("A build request was received from the ESPHome receiver.")
             async with self._serial:
                 if command != "compile":
                     await self._clean(path, writer)
@@ -135,6 +142,7 @@ class BuildSession:
                     self.overview.invalidate()
         except Exception as exc:
             msg = str(exc) if isinstance(exc, Problem) else "Build transfer failed."
+            _LOGGER.error("Build transfer failed (%s).", type(exc).__name__)
             self._message = self._result = msg
             with suppress(OSError, TimeoutError):
                 await c.send(writer, {"event": "log", "line": msg})
@@ -153,6 +161,7 @@ class BuildSession:
         if config != path:
             raise Problem("The project does not match the build request.")
         blob = await t.read_blob(reader, request["size"])
+        _LOGGER.info("Received a project bundle (%d bytes).", len(blob))
         meta = {"file": keys.file_id(path), "path": str(path), "data": str(data),
                 "skip_bootloader": skip_bootloader}
         if self._remote.cache_enabled:
@@ -163,6 +172,7 @@ class BuildSession:
 
         async def progress(message, **state):
             self._message = message
+            _LOGGER.info("Build progress: %s", message)
             if "run" in state:
                 self._run_id = state["run"]
             if state.get("ready"):
@@ -189,6 +199,7 @@ class BuildSession:
             await asyncio.gather(disconnected, return_exceptions=True)
             result = work.result()
             if result is None:
+                _LOGGER.error("Remote compilation reported failure.")
                 raise Problem("Compilation failed. Check the output in ESPHome.")
             await c.send(writer, {"event": "result", "rc": 0, "size": len(result)})
             writer.write(result)
@@ -199,6 +210,7 @@ class BuildSession:
             except (ConnectionError, TimeoutError) as exc:
                 raise Problem("The receiver did not confirm firmware delivery.") from exc
             self._message = "Firmware delivered to ESPHome"
+            _LOGGER.info("The ESPHome receiver confirmed firmware delivery.")
         finally:
             self._end = 0
             disconnected.cancel()

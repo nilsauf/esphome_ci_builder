@@ -83,6 +83,8 @@ The bridge starts a new runner for each compilation request. Pairing, opening th
 
 Each build uses a private draft release. The bridge and runner exchange one-time public keys, then use encrypted files to transfer the project, log batches, and firmware. The runner reports the start of compilation immediately. By default, it uploads new output every 12 seconds and the bridge checks GitHub every 5 seconds. The bridge deletes the draft after transfer. The runner finishes saving the cache and exits automatically.
 
+The Home Assistant add-on log reports receiver status, build-transfer phases, and sanitized errors. Compiler output remains in ESPHome and is not copied into the add-on log. GitHub Actions logs report runner and cache operations.
+
 Cancel a single job in Device Builder. **Cancel build** in the add-on also cancels requests the bridge has already received. The one-time keys expire with the processes. Start a new build in ESPHome if you need to retry.
 
 ### How the cache works

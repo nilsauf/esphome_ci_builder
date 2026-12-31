@@ -176,7 +176,7 @@ The bridge and runner encrypt each project, log, and result file separately with
 
 ### Logs and timeouts
 
-The runner reports the start of compilation immediately. It uploads new compiler output every 12 seconds by default and sends the final batch on completion. The bridge polls every 5 seconds. Allow up to about 17 seconds plus API latency for a normal batch. The runner buffers up to 1 MiB per interval. If a batch is missing or damaged, the bridge warns you and forwards later batches. It rejects damaged firmware. The Actions log reports operational details. Compiler output travels in encrypted batches to ESPHome. GitHub API rate limits apply.
+The runner reports the start of compilation immediately. It uploads new compiler output every 12 seconds by default and sends the final batch on completion. The bridge polls every 5 seconds. Allow up to about 17 seconds plus API latency for a normal batch. The runner buffers up to 1 MiB per interval. If a batch is missing or damaged, the bridge warns you and forwards later batches. It rejects damaged firmware. The Home Assistant add-on log reports receiver status, build-transfer phases and sanitized errors; the Actions log reports runner and cache operations. Compiler output travels in encrypted batches to ESPHome and is not copied into the add-on log. GitHub API rate limits apply.
 
 | Time limit | Default |
 | --- | --- |
