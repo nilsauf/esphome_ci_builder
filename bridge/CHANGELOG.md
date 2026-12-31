@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.4
+
+- Added safe diagnostics for invalid and unsupported project paths, with a fallback for unclassified packaging errors.
+
 ## 0.12.3
 
 - Added safe details to project-packaging failures so invalid links, missing directories, and payload limits are easier to diagnose without exposing project paths or filenames.

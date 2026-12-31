@@ -1,6 +1,6 @@
 name: ESPHome CI Builder
 slug: esphome_ci_builder
-version: "0.12.3"
+version: "0.12.4"
 stage: experimental
 breaking_versions:
   - "0.11.0"
