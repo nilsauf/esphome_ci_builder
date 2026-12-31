@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.3
+
+- Added safe details to project-packaging failures so invalid links, missing directories, and payload limits are easier to diagnose without exposing project paths or filenames.
+
 ## 0.12.2
 
 - Added phase-specific build failure messages and Home Assistant add-on logs for receiver status, build transfers, and firmware delivery.
