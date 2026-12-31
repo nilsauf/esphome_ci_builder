@@ -1,7 +1,9 @@
 """Verify what a user actually receives from the add-on, without GitHub."""
 import asyncio
+from html import unescape
 from io import BytesIO
 from pathlib import Path
+import re
 import runpy
 import shlex
 import secrets
@@ -79,8 +81,19 @@ class Template(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(archive.read(name),(ROOT/name).read_bytes(),
                                  f"Refresh template with python3 bridge/repo_template.py ({name})")
 
-    async def test_guide_and_real_repo_layout(self):
+    async def test_setup_guide_matches_ingress(self):
+        token = secrets.token_urlsafe(24)
+        configured = app.Bridge(dict(repository="team/private", github_token=token))
         home = (await app.Bridge({}).handle(request("/"))).text
+        restarted = (await configured.handle(request("/"))).text
+        self.assertNotIn(token, restarted)
+        self.assertEqual(home, restarted)
+        self.assertIn('<html lang="en">', home)
+        self.assertNotIn(URL, home)
+        links = {label: unescape(href) for href, label in re.findall(r'<a [^>]*href="([^"]+)"[^>]*>([^<]+)</a>', home)}
+        version = yaml.safe_load((ROOT / "bridge/config.yaml").read_text())["version"]
+        self.assertEqual(links["examples/probe.yaml"],
+                         f"https://github.com/nilsauf/esphome_ci_builder/blob/v{version}/examples/probe.yaml")
         docs = (ROOT / "bridge/DOCS.md").read_text()
         for guide in (home, docs, (ROOT / "README.md").read_text()):
             after_check = guide.split("Check GitHub", 1)[1]
@@ -88,16 +101,21 @@ class Template(unittest.IsolatedAsyncioTestCase):
             for step in ("Open workflow", "Run workflow", "default branch", "release_id", "channel",
                          "bridge_public", "45-minute", "GITHUB_TOKEN", "runner minutes"):
                 self.assertIn(step, after_check)
-        self.assertIn('href=".'+URL+'"',home)
-        self.assertIn('<html lang="en">', home)
-        for word in ["AGENTS.md", "LICENSE", ".github/workflows/esphome-remote.yml", ".github/workflows/tests.yml",
-                     ".github/workflows/update-esphome.yml", ".github/scripts/update_esphome.py",
-                     ".github/dependabot.yml", ".github/actions/build/", ".github/actions/remote/",
-                     "runner.py","build_cache.py","bridge/","examples/", "repo-assets.zip",
-                     "Contents → Read and write","release_id",
-                     "Actions → Read and write","Keep this code private","Check GitHub"]:
-            self.assertIn(word, home)
-            self.assertIn(word, docs)
+            for step in ("latest ESPHome CI Builder add-on", "Only select repositories",
+                         "Actions → Read and write", "Contents → Read and write", "Install → Manual download"):
+                self.assertIn(step, guide)
+        for guide in (docs, (ROOT / "README.md").read_text()):
+            for label in ("Create build repository", "Create GitHub token", "examples/probe.yaml"):
+                self.assertIn(f"[{label}]({links[label]})", guide)
+            self.assertNotIn("GitHub Desktop", guide)
+            self.assertNotIn(URL, guide)
+        options = yaml.safe_load((ROOT / "bridge/translations/en.yaml").read_text())["configuration"]
+        for key, action in (("repository", "Create build repository"), ("github_token", "Create GitHub token")):
+            self.assertIn(options[key]["name"], home)
+            self.assertIn(action, options[key]["description"])
+        self.assertIn("latest ESPHome CI Builder add-on", options["repository"]["description"])
+
+    async def test_downloaded_repo_layout(self):
         payload = template.download()
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp).resolve()
@@ -130,18 +148,3 @@ class Template(unittest.IsolatedAsyncioTestCase):
                                  "import app, compiler, receiver, repo_template, smoke; "
                                  "assert not app.Bridge({}).status()['active']; repo_template.download()"],
                 cwd=image, check=True)
-            # Check exactly the offline Git commands shown in the UI.
-            commands = home.split('<pre id="gitCommands">')[1].split('</pre>')[0]
-            publish = home.split('<pre id="publishCommands">')[1].split('</pre>')[0]
-            for guide in (docs, (ROOT / "README.md").read_text()):
-                self.assertIn(commands, guide)
-                self.assertIn(publish, guide)
-            self.assertEqual(commands.splitlines()[0],"git init -b main")
-            self.assertEqual(commands.splitlines()[2],"git status --short")
-            subprocess.run(["git","init","-q","-b","main"],cwd=repo,check=True)
-            files = shlex.split(commands.splitlines()[1])
-            self.assertEqual(files[:2],["git","add"])
-            subprocess.run(files,cwd=repo,check=True)
-            staged = subprocess.check_output(["git","ls-files"],cwd=repo,text=True)
-            with ZipFile(BytesIO(payload)) as archive:
-                self.assertEqual(sorted(staged.splitlines()),sorted(archive.namelist()))

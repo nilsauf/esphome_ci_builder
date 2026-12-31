@@ -1,10 +1,10 @@
 configuration:
   repository:
     name: GitHub repository
-    description: "Private build repository URL or owner/repo. The web UI provides a setup guide and ZIP template."
+    description: "Private build repository URL or owner/repo. For a new setup, install the latest ESPHome CI Builder add-on and select Create build repository in the web UI."
   github_token:
     name: GitHub API token
-    description: "Fine-grained token with Actions and Contents read and write permissions for this repository only."
+    description: "Select Create GitHub token in the web UI. Set an expiration date and grant Actions and Contents read and write access only to the build repository. Paste the token only here."
   workflow_file:
     name: Workflow file
     description: "Filename under .github/workflows/ on the default branch. Omit the path. The template uses esphome-remote.yml."

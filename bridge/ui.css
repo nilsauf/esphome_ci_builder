@@ -124,6 +124,7 @@ small{font-size:13.5px;line-height:1.5}
 .tablePanel+p,.notice,.alert,#box,#checkResult{margin:16px 0}
 #checkResult{overflow-wrap:anywhere}
 #selfTest{margin:8px 0 16px}
+#releasesLink{display:block;width:fit-content;margin-bottom:16px}
 .notice,.alert{padding:12px 16px;background:var(--pale);color:var(--ink);border-radius:10px}
 .alert{color:var(--warn);background:var(--danger)}
 #cacheError{color:var(--warn)}
@@ -160,18 +161,15 @@ pre{font:14px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:any
 .steps>li{position:relative;padding:20px 0 20px 40px;border-top:1px solid var(--line);counter-increment:step}
 .steps>li:before{content:counter(step);position:absolute;top:19px;left:0;background:var(--pale);color:var(--active);border-radius:50%;font-weight:700;width:28px;line-height:28px;text-align:center}
 .steps h3{margin:0;font-size:17px}
-.steps p,.files,.steps pre{margin:10px 0}
+.steps p,.files{margin:10px 0}
 .steps p:last-child{margin-bottom:0}
 .steps code{font:0.93em ui-monospace,monospace;color:var(--ink)}
 .files{padding-left:18px;color:var(--fg)}
 .files li+li{margin-top:7px}
-.more{margin-top:12px}
-.more summary{padding:4px 0}
-.download{display:inline-flex;align-items:center;gap:8px;font-weight:650;padding:11px 15px;border-radius:8px;text-decoration:none;background:#006e64;color:white}
-#setup .download svg{width:18px}
-.download:hover{background:#00584f}
+.githubForm{display:inline-flex;align-items:center;gap:8px;font-weight:650;padding:11px 15px;border-radius:8px;text-decoration:none;background:#006e64;color:white}
+.githubForm:hover{background:#00584f}
 .steps .notice{border-left:3px solid var(--active);background:var(--pale);color:var(--ink);padding:10px 14px}
-@media(max-width:480px){.steps>li{padding-left:0}.steps h3{padding-left:38px;min-height:28px}#setup>summary{gap:9px}#setup>summary svg{width:20px}.download{padding:11px 10px;font-size:14px}}
+@media(max-width:480px){.steps>li{padding-left:0}.steps h3{padding-left:38px;min-height:28px}#setup>summary{gap:9px}#setup>summary svg{width:20px}.githubForm{padding:11px 10px;font-size:14px}}
 @media(max-width:1120px){
   .wrap{width:94%}nav{gap:18px}
   .layout{gap:16px}

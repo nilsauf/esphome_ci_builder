@@ -1,5 +1,11 @@
 # ESPHome CI Builder changelog
 
+## 0.11.2
+
+- Set up a private build repository and a limited GitHub token in your browser. The guide opens on first start and stays available in **Settings**.
+- **Check GitHub** verifies read access and reports the default branch. Open your configured workflow to run the manual self-test, then try the linked sample with **Install → Manual download**.
+- New repositories pin the builder to a commit and can propose updates for review. Your current builder stays in use until you merge. Existing private repositories and custom workflow names keep working without migration.
+
 ## 0.11.1
 
 - Fixed a startup timeout that kept **Open web UI** unavailable even after the dashboard was listening. A local health check now tells Home Assistant when the bridge responds, including before GitHub setup and pairing.

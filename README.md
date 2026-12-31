@@ -1,4 +1,4 @@
-# ESPHome CI Builder 0.11.1
+# ESPHome CI Builder 0.11.2
 
 ESPHome CI Builder is a Home Assistant add-on that connects ESPHome Device Builder to a remote CI runner. When you select **Install** and Device Builder requests a compilation, the add-on starts a fresh runner. The runner returns the firmware to ESPHome for download or installation over USB or OTA.
 
@@ -18,7 +18,7 @@ On Home Assistant OS (amd64 or aarch64), use this button to add the public ESPHo
 2. Find **ESPHome CI Builder** in the app store and select **Install**. Home Assistant downloads the matching image from the GitHub Container Registry (GHCR).
 3. Enable **Start on boot**, select **Start**, then **Open web UI**.
 
-Leave `repository` and `github_token` blank for the first start. The dashboard and template download work before GitHub setup or pairing. You'll configure your **private build repository** below.
+For a new setup, install the **latest ESPHome CI Builder add-on**. Leave `repository` and `github_token` blank for the first start. The guide opens on **Overview** before configuration or pairing. You can reopen it under **Settings → Set up your build repository**.
 
 <details>
 <summary>Install a local copy for development</summary>
@@ -29,65 +29,38 @@ Copy the contents of `bridge/`, including `repo-assets.zip`, to `/local_apps/esp
 
 ## Set up your build repository
 
-### 1. Download the template
+If you already use a private build repository, keep it and your configured workflow filename. No migration is required. You can skip to step 3 to check your connection.
 
-Open **Settings → Set up your build repository → Download repository template** in the add-on. If you haven't configured a repository yet, the guide also appears on **Overview**. Extract `esphome-build-repo.zip` into an empty folder. Use this template instead of copying the public `esphome_ci_builder/` source tree into your private repository. It omits the public release workflow and the `image` setting so local installations build from source.
+### 1. Create a dedicated private repository
 
-The folder containing `runner.py` is the repository root. Include hidden files when copying the contents. Check for these paths before publishing.
+[Create build repository](https://github.com/new?template_owner=nilsauf&template_name=esphome_ci_builder_template&name=esphome-build&visibility=private) opens GitHub. Choose your account or organization as the owner. Keep `esphome-build` or change the name. GitHub may skip unavailable defaults. **Before submitting**, verify the template is `nilsauf/esphome_ci_builder_template` and visibility is **Private**.
 
-| Path | Purpose |
-| --- | --- |
-| `.github/workflows/esphome-remote.yml` | Remote builds and the manual self-test |
-| `.github/workflows/tests.yml` | Automated Python and JavaScript tests on every branch push |
-| `.github/workflows/update-esphome.yml` and `.github/scripts/update_esphome.py` | Daily checks and pull requests for stable ESPHome releases |
-| `.github/dependabot.yml` | Weekly checks for GitHub Actions updates, grouped into one pull request |
-| `.github/actions/build/` | Selects the ESPHome image and runs the build or self-test |
-| `.github/actions/remote/` | Local action with `action.yml`, `main.cjs`, and `cache.cjs` |
-| `runner.py` and `build_cache.py` | Compilation, transfer, and caching |
-| `bridge/` | Home Assistant add-on with the embedded `repo-assets.zip` archive. Keep the inner ZIP intact. |
-| `examples/probe.yaml` | ESP32 test project without device credentials |
-| `tests/`, `README.md`, `AGENTS.md`, `LICENSE`, and `.gitignore` | Tests, documentation, contributor instructions, the project license, and Git exclusions |
+Enable GitHub Actions. Give write access only to people you trust with your device secrets. Keep device files, `secrets.yaml`, Home Assistant data, and tokens out of the repository.
 
-### 2. Create a private GitHub repository
+Your copy contains two workflows, `builder.lock`, a README, and the license. The lock selects an exact commit from the public `esphome_ci_builder/` source tree. The private workflow fetches that commit for each CI job. Changes to the template do not change your copy.
 
-Use a dedicated private repository. Only grant write access to people you trust with your device secrets. Review the files before publishing. Keep device configurations, `secrets.yaml`, Home Assistant data, and tokens out of Git.
+### 2. Create a fine-grained token
 
-**GitHub Desktop.** Select **File → New repository** in [GitHub Desktop](https://desktop.github.com/). Choose a name such as `esphome-build`, then copy the extracted files into the new repository. Under **Changes**, verify that all three workflows, the update script, and both local actions are present. Commit on the default branch and select **Publish repository**. Leave **Keep this code private** selected.
-
-**Git and GitHub CLI.** Open a terminal in the extracted folder. Allow GitHub CLI to configure Git access when you sign in.
-
-```sh
-gh auth login --scopes workflow
-git init -b main
-git add .github .gitignore AGENTS.md LICENSE README.md runner.py build_cache.py bridge examples tests
-git status --short
-```
-
-Review the list, then publish the repository.
-
-```sh
-git commit -m "Set up ESPHome CI Builder"
-gh repo create esphome-build --private --source=. --remote=origin --push
-```
-
-Enable GitHub Actions. Each branch push runs the offline Python, dashboard, and cache action tests under **Actions → Tests**. Tag pushes and branch deletions skip these tests. The test job only needs read access to repository contents. It does not compile firmware or create releases.
-
-### 3. Configure GitHub access
-
-Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for this private repository only. Give it a limited lifetime and store it in the add-on.
+[Create GitHub token](https://github.com/settings/personal-access-tokens/new?name=ESPHome+CI+Builder&actions=write&contents=write) opens the permission form. Choose the repository owner as the **Resource owner** and set an expiration date. Choose **Only select repositories** and select just your new repository. Verify these permissions before generating the token.
 
 - **Actions → Read and write** lets the bridge start, monitor, and cancel workflow runs and delete caches.
 - **Contents → Read and write** lets it manage draft releases and their assets. This permission also gives the token write access to repository contents.
 
-### 4. Connect the add-on and check access
+### 3. Connect the add-on and check access
 
-In Home Assistant, open the add-on's **Configuration** tab. Enter your repository URL in `repository` and the token in `github_token`. If you renamed the workflow, set `workflow_file` to its filename without the path. Save and restart the add-on.
+Enter the token only in Home Assistant. Open the add-on's **Configuration** tab.
+
+- Enter the private repository URL in **GitHub repository** (`repository`).
+- Paste the token into **GitHub API token** (`github_token`).
+- If you renamed the workflow, enter the filename without the path in **Workflow file** (`workflow_file`).
+
+Save and restart the add-on.
 
 In the dashboard, select **Settings → Check GitHub**. This read-only check verifies repository privacy, reports the default branch, and confirms the configured workflow is active and the add-on can read releases. The first remote build tests the add-on token’s write access.
 
 If GitHub cannot find the workflow, check that Actions is enabled and that the configured file is under `.github/workflows/` on the default branch. For access errors, verify the repository URL, token expiration, repository selection, and both permissions above.
 
-### 5. Run the manual self-test
+### 4. Run the manual self-test
 
 After the check passes, select **Open workflow** under **Connection**. Opening the link and checking access do not start a CI job. The self-test consumes runner minutes and uses the workflow’s built-in `GITHUB_TOKEN`. Check that your organization allows `contents: write` for this token to manage draft releases. You do not need to configure any Actions secrets.
 
@@ -97,34 +70,29 @@ Select **Run workflow** and choose the default branch reported by the check. Lea
 2. Build the amd64 add-on, start the official ESPHome receiver, and test the pairing banner, CLI forwarding, and firmware delivery with local test data.
 3. Compile `examples/probe.yaml` twice in separate workspaces. The second build restores the encrypted archives from the first. Compare the times in the workflow log.
 
+### 5. Pair Device Builder and test a download
+
+1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. When both apps share the host network, use `127.0.0.1` and the displayed TCP port (default `16055`). For a separate trusted client, enable `listen_lan`, restart the app, and use the Home Assistant host's LAN address. Direct builds require loopback.
+2. Compare the fingerprints before entering the one-time key shown on **Overview**. Restart the unpaired add-on if the pairing window has closed.
+3. Wait for **Connected**. Enable automatic routing, select only this bridge as the active receiver, set the version policy to `exact_required`, and disable the local pool.
+4. Copy [examples/probe.yaml](https://github.com/nilsauf/esphome_ci_builder/blob/v0.11.2/examples/probe.yaml) for this add-on into the top level of Device Builder. For the exact builder revision, use the probe linked in your new repository's README or your latest merged builder update. Choose **Install → Manual download**. Confirm that ESPHome displays compiler output and the receiver accepts the firmware. **Never flash the probe.**
+5. Wait for the GitHub workflow to finish saving its cache. Request a second manual download of the same YAML file. Check **Build cache** on **Overview** for the restored groups and compare both runs in GitHub Actions.
+
 ## Network access and upgrades
 
 The app uses the host network so Device Builder can pair over loopback and the dashboard can request direct builds. The Supervisor assigns the Ingress port at startup. The web UI accepts requests only from the Supervisor. The app uses Supervisor API access with the default role to read its own Ingress port and the port of ESPHome Device Builder. Leave protection mode on. The AppArmor profile limits program execution and file access.
 
 **Upgrading from a version before 0.11.0?** Check `listen_lan` under **Configuration** before restarting. Explicit settings still apply. If the pairing uses the host's LAN address, keep LAN access enabled for that pairing or pair again over loopback. Restrict LAN access to trusted clients and never forward the build port to the internet.
 
-## Pair with ESPHome and test a build
+## Review builder updates
 
-1. Open **Settings → Send builds → Pair with a build server** in ESPHome Device Builder. When both apps share the host network, use `127.0.0.1` and the displayed TCP port (default `16055`). For a separate trusted client, enable `listen_lan`, restart the app, and use the Home Assistant host's LAN address. Direct builds require loopback.
-2. Compare the fingerprints before entering the one-time key shown on **Overview**. Restart the unpaired add-on if the pairing window has closed.
-3. Wait for **Connected**. Enable automatic routing, select only this bridge as the active receiver, set the version policy to `exact_required`, and disable the local pool.
-4. Copy `examples/probe.yaml` into the top level of Device Builder. Choose **Install → Manual download** and check the compiler output in ESPHome. **Do not flash the probe.**
-5. Wait for the GitHub workflow to finish saving its cache. Request a second manual download of the same YAML file. Check **Build cache** on **Overview** for the restored groups and compare both runs in GitHub Actions.
+Device Builder, the add-on, and the remote build must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.3`.
 
-## Update ESPHome
+In a new template copy, **Check for builder updates** runs daily. To check now, select **Actions → Check for builder updates → Run workflow** on the default branch. The workflow uses GitHub's built-in token. To allow proposals, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. Builds and manual self-tests work with this setting off.
 
-Device Builder, the add-on, and the remote build must use the same ESPHome version. This release uses `ghcr.io/esphome/esphome:2026.12.3`. The remote workflow reads the image from `bridge/Dockerfile`. The add-on checks it against `IMAGE` in `bridge/remote.py`.
+The workflow opens or refreshes one pull request to change `builder.lock`. Review the commit comparison and required add-on and ESPHome versions. Your current builder stays in use until you merge. The workflow never approves or merges an update. If the check reports a new workflow version, follow **Manual workflow changes** in the private README.
 
-1. In the repository, open **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**, and save. The updater uses the built-in `GITHUB_TOKEN`. It never approves or merges a pull request.
-2. **Update ESPHome** checks for a newer stable release daily at 05:23 UTC. To check now, select **Actions → Update ESPHome → Run workflow** on the default branch. The workflow opens or refreshes one pull request from `automation/update-esphome` with both image references, both guides, and the refreshed template.
-3. Review the **Tests** run on the pull request branch. The updater starts it explicitly so it runs the offline suite, builds the add-on, and tests the receiver in a container without network access. Wait for a matching Device Builder release. If you installed from the app store, also wait for an ESPHome CI Builder release that uses the same ESPHome version.
-4. Merge the private build repository update and update Device Builder. For an app store installation, update **ESPHome CI Builder** in Home Assistant. For a local installation, copy the updated `bridge/` files to Home Assistant and rebuild the add-on. Repeat the workflow self-test and manual download checks above.
-
-To manage updates yourself, disable **Update ESPHome** in Actions. From the repository root, run `python3 -B .github/scripts/update_esphome.py YYYY.M.P` with the desired stable version, then run `python3 -B bridge/repo_template.py` and review the changes.
-
-## Update GitHub Actions
-
-Dependabot updates GitHub Actions. The template includes the test, remote build, and ESPHome update workflows. Before merging a Dependabot pull request, check out its branch, run `python3 -B bridge/repo_template.py` from the repository root, and commit and push the refreshed `bridge/repo-assets.zip`. The template test checks that the archive matches the workflow files.
+When ready, merge the update and install matching versions of Device Builder and ESPHome CI Builder. Repeat the self-test and manual downloads using the probe linked in the pull request. Existing repositories keep their own update process.
 
 ## Dashboard
 
@@ -133,7 +101,7 @@ Dependabot updates GitHub Actions. The template includes the test, remote build,
 | **Overview** | Check receiver status, the repository, the current or most recent build, cache usage, and the four latest results. When paired with direct builds enabled, choose **New build → Select a device → Start build** to compile without flashing. |
 | **History** | Search the last 100 completed builds by YAML filename, short ID, or GitHub run number. Filter by result or follow a link to the corresponding GitHub run. |
 | **Cache** | Check the size, entry count, and last access time for each YAML file on the default branch. The chart separates toolchains and compiler objects. When GitHub supplies the data, it also shows other repository caches and free space. |
-| **Settings** | View the active configuration, test GitHub access, manage pairing, and download the repository template. |
+| **Settings** | Reopen the setup guide, view active settings, check GitHub access, open the configured workflow, and manage pairing. |
 
 ### Read the progress bar
 

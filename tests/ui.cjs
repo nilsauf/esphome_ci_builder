@@ -98,6 +98,14 @@ const document={
 const start=()=>vm.runInNewContext(script,{fetch,Option,document,confirm:()=>true,
   setInterval(fn,ms){assert.equal(ms,2000);poll=fn;}});
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const guide=html.split('id="setup"')[1].split('</ol>')[0];
+function setupLink(label) {
+  const link=Array.from(guide.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g))
+    .find(([,attrs,text])=>text.trim()===label);
+  assert.ok(link,label);
+  assert.match(link[1],/rel="[^"]*\bnoreferrer\b/);
+  return new URL(link[1].match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'));
+}
 
 (async () => {
   start();
@@ -255,6 +263,18 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await flush();
   assert.equal(els.setup.open,true);
   assert.equal(els.setup.parent,els.setupHome);
+  const create=setupLink('Create build repository');
+  assert.equal(create.origin+create.pathname,'https://github.com/new');
+  assert.deepEqual(Object.fromEntries(create.searchParams),{
+    template_owner:'nilsauf',template_name:'esphome_ci_builder_template',
+    name:'esphome-build',visibility:'private'
+  });
+  assert.match(guide,/latest ESPHome CI Builder add-on/);
+  assert.match(guide,/nilsauf\/esphome_ci_builder_template/);
+  assert.match(guide,/Private/);
+  assert.match(guide,/builder\.lock/);
+  assert.match(guide,/until you merge/);
+  assert.doesNotMatch(html,/esphome-build-repo\.zip|GitHub Desktop|git init/);
   assert.equal(els.workflowLink.hidden,true);
   assert.equal(els.workflowLink.href,undefined);
   assert.equal(els.selfTest.hidden,true);
@@ -265,6 +285,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(els.setup.open,false);
   assert.equal(els.setup.parent,els.setupSettings);
   assert.equal(els.settings.hidden,false);
+  const token=setupLink('Create GitHub token');
+  assert.equal(token.origin+token.pathname,'https://github.com/settings/personal-access-tokens/new');
+  assert.deepEqual(Object.fromEntries(token.searchParams),{
+    name:'ESPHome CI Builder',actions:'write',contents:'write'
+  });
+  assert.match(guide,/Only select repositories/);
+  assert.match(guide,/expiration date/);
+  assert.match(guide,/token only in Home Assistant/);
   assert.deepEqual(paths,['./status','./status']);
   // Restart with the saved repository and a custom workflow, before pairing.
   s.csrf='new-session';
@@ -293,6 +321,12 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   for (const instruction of ['Run workflow','default branch','release_id','channel','bridge_public',
                              'empty','45','GITHUB_TOKEN','runner minutes']) {
     assert.ok(connection.includes(instruction),instruction);
+  }
+  const probe=setupLink('examples/probe.yaml');
+  assert.match(probe.href,/^https:\/\/github\.com\/nilsauf\/esphome_ci_builder\/blob\/v\d+\.\d+\.\d+\/examples\/probe\.yaml$/);
+  for (const step of ['Pair with a build server','fingerprints','Install → Manual download',
+                      'Never flash the probe','cache','second manual download']) {
+    assert.ok(guide.includes(step),step);
   }
   s.paired=true;
   await poll();
