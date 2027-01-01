@@ -248,6 +248,45 @@ class SimulatedGitHub(unittest.IsolatedAsyncioTestCase):
 
 
 class Sessions(SimulatedGitHub):
+    async def test_transient_404s_after_dispatch_keep_one_draft_and_run(self):
+        # Delay the runner until the bridge can see the new run.
+        self.no_runner = True
+        api = self.bridge.remote.api
+        original = api.api
+        pending = {"releases/100/assets?per_page=100&page=1", "actions/runs/41"}
+
+        async def read(method, path="", *args, **kwargs):
+            if method == "GET" and path in pending:
+                pending.remove(path)
+                raise gh.APIError(404)
+            if method == "GET" and path == "actions/runs/41" and not self.workers:
+                self.workers[41] = asyncio.create_task(self.run_job(41, self.inputs[0]))
+            return await original(method, path, *args, **kwargs)
+
+        with patch.object(api, "api", read), patch.object(remote, "STARTUP_RETRY_DELAYS", (0,)):
+            with self.assertLogs("bridge.remote", level="WARNING") as captured:
+                self.assertEqual(await self.request(), 0)
+                self.assertEqual(await self.wait_runner(), 0)
+        self.assertFalse(pending)
+        self.assertEqual(len(self.inputs), 1)
+        self.assertFalse(self.cancelled)
+        self.assertFalse(self.releases)
+        self.assertIn("404 while listing draft assets", captured.output[0])
+        self.assertIn("404 while reading workflow status", captured.output[1])
+
+    async def test_startup_retries_are_bounded_and_only_for_404(self):
+        for status, startup, count in [(404, True, 3), (404, False, 1),
+                                       (401, True, 1), (403, True, 1), (429, True, 1)]:
+            with self.subTest(status=status, startup=startup):
+                read = AsyncMock(side_effect=gh.APIError(status))
+                with patch.object(remote, "STARTUP_RETRY_DELAYS", (0, 0)):
+                    with self.assertLogs("bridge.remote", level="ERROR") as captured:
+                        with self.assertRaises(gh.APIError) as raised:
+                            await remote._poll_read("reading workflow status", read, startup=startup)
+                self.assertEqual(raised.exception.status, status)
+                self.assertEqual(read.await_count, count)
+                self.assertIn(f"HTTP {status} while reading workflow status", captured.output[0])
+
     async def test_health_check_bypasses_the_build_queue(self):
         async with self.bridge.builds.maintenance():
             before = self.bridge.status()
