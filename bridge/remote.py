@@ -1,6 +1,7 @@
 """One private GitHub Actions run and one temporary draft per compiler call."""
 import asyncio
 import json
+import logging
 from pathlib import Path
 import re
 from urllib.parse import urlencode
@@ -17,6 +18,23 @@ else:
 
 IMAGE = "ghcr.io/esphome/esphome:2026.12.3"
 STATUS_INTERVAL = 20
+STARTUP_RETRY_DELAYS = (1, 2, 4, 8)
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _poll_read(operation, read, *, startup):
+    """A just-created release or run may not be visible on its first GET."""
+    delays = iter(STARTUP_RETRY_DELAYS if startup else ())
+    while True:
+        try:
+            return await read()
+        except APIError as exc:
+            delay = next(delays, None)
+            if exc.status != 404 or delay is None:
+                _LOGGER.error("GitHub HTTP %d while %s.", exc.status, operation)
+                raise
+            _LOGGER.warning("GitHub HTTP 404 while %s. Retrying in %s s.", operation, delay)
+            await asyncio.sleep(delay)
 
 
 async def finish_on_cancel(operation):
@@ -201,17 +219,20 @@ class Remote:
             # A failed progress write can start cleanup just before the session detects EOF.
             await finish_on_cancel(cleanup_build())
 
-    async def _poll(self, draft, run):
+    async def _poll(self, draft, run, *, startup=False):
         """List only this job's assets. Allow one last poll after completion."""
         finished = False
         next_check = 0
         while True:
-            yield await draft.assets()
+            yield await _poll_read("listing draft assets", draft.assets, startup=startup)
             if finished:
                 raise Problem("The GitHub run ended without a complete result. Check the workflow.")
             now = asyncio.get_running_loop().time()
             if now >= next_check:
-                status = await self.github("GET", f"runs/{run}")
+                status = await _poll_read("reading workflow status",
+                                          lambda: self.github("GET", f"runs/{run}"),
+                                          startup=startup)
+                startup = False
                 if status.get("run_attempt", 1) != 1:
                     raise Problem("The workflow was rerun. Start a new build in ESPHome.")
                 finished = status.get("status") == "completed"
@@ -220,7 +241,7 @@ class Remote:
 
     async def _connect(self, draft, run, pair):
         name = f"hello-{run}.json"
-        async for files in self._poll(draft, run):
+        async for files in self._poll(draft, run, startup=True):
             if name in files:
                 info = json.loads(await draft.get(files[name], 2048, from_runner=True))
                 if (info.get("run") != run or info.get("protocol") != x.PROTOCOL
