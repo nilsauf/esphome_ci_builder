@@ -1,5 +1,9 @@
 # ESPHome CI Builder changelog
 
+## 0.12.7
+
+- Retry transient GitHub 404 responses while polling for a new run and draft assets.
+
 ## 0.12.6
 
 - Send workflow dispatch inputs as strings and request GitHub's workflow run details.
